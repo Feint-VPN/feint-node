@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.xray_socks import socks_outbound
+from domain.constants import OUTBOUND_PREFIX
 from domain.models import Inbound, SingBoxConfig
 
 
@@ -57,7 +58,7 @@ def build_xray_config(
     if inbound is None or inbound.tls is None or inbound.tls.reality is None:
         raise ValueError("Xray runtime requires a VLESS REALITY inbound")
     managed_outbounds = [
-        item for item in config.outbounds if item.tag.startswith("outbound:")
+        item for item in config.outbounds if item.tag.startswith(OUTBOUND_PREFIX)
     ]
     unsupported = [item.type for item in managed_outbounds if item.type != "socks"]
     if unsupported:
@@ -156,15 +157,26 @@ def build_xray_config(
         xray_outbounds.append(rendered)
         tags[outbound.tag] = rendered["tag"]
 
-    managed_rules = [
-        {
-            "type": "field",
-            "user": rule.auth_user,
-            "outboundTag": tags[rule.outbound],
-        }
-        for rule in config.route.rules
-        if rule.outbound and rule.outbound.startswith("outbound:") and rule.auth_user
-    ]
+    managed_rules = []
+    for rule in config.route.rules:
+        if not rule.outbound or not rule.outbound.startswith(OUTBOUND_PREFIX):
+            continue
+        # Dropping an unsupported condition would route more traffic than intended.
+        if rule.action not in (None, "route") or rule.model_fields_set - {
+            "action",
+            "auth_user",
+            "outbound",
+            "port",
+        }:
+            raise ValueError("Unsupported Xray route condition")
+        route: dict[str, Any] = {"type": "field", "outboundTag": tags[rule.outbound]}
+        if rule.auth_user:
+            route["user"] = rule.auth_user
+        if rule.port:
+            route["port"] = ",".join(map(str, rule.port))
+        if not rule.auth_user and not rule.port:
+            raise ValueError("Xray route requires users or ports")
+        managed_rules.append(route)
 
     xray = {
         "log": {"loglevel": config.log.level},

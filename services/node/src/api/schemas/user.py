@@ -5,7 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
-class UserCreateRequest(BaseModel):
+class UserCreateRequest(BaseModel, extra="forbid"):
     username: str = Field(
         ...,
         min_length=3,
@@ -16,7 +16,7 @@ class UserCreateRequest(BaseModel):
     password: str | None = None
 
 
-class UserBulkCreateRequest(BaseModel):
+class UserBulkCreateRequest(BaseModel, extra="forbid"):
     users: list[UserCreateRequest] = Field(min_length=1, max_length=500)
 
 

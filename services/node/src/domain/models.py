@@ -58,18 +58,18 @@ class Outbound(BaseModel):
     tag: str
 
 
-class Hysteria2Obfs(BaseModel):
+class Hysteria2Obfs(BaseModel, extra="forbid"):
     type: Literal["salamander"] = "salamander"
     password: SecretStr
 
 
-class OutboundTLS(BaseModel):
+class OutboundTLS(BaseModel, extra="forbid"):
     enabled: bool = True
     server_name: str = Field(min_length=1, max_length=253)
     insecure: bool = False
 
 
-class Hysteria2OutboundConfig(BaseModel):
+class Hysteria2OutboundConfig(BaseModel, extra="forbid"):
     type: Literal["hysteria2"] = "hysteria2"
     server: str = Field(min_length=1, max_length=253)
     server_port: int = Field(ge=1, le=65535)
@@ -81,7 +81,7 @@ class Hysteria2OutboundConfig(BaseModel):
     auth_users: set[str] = Field(default_factory=set)
 
 
-class SocksOutboundConfig(BaseModel):
+class SocksOutboundConfig(BaseModel, extra="forbid"):
     type: Literal["socks"] = "socks"
     server: str = Field(min_length=1, max_length=253)
     server_port: int = Field(ge=1, le=65535)
@@ -111,7 +111,7 @@ ManagedOutboundConfig = Annotated[
 ]
 
 
-class ReverseServerConfig(BaseModel):
+class ReverseServerConfig(BaseModel, extra="forbid"):
     mode: Literal["server"] = "server"
     bind_host: str = Field(default="0.0.0.0", min_length=1, max_length=253)
     bind_port: int = Field(ge=1, le=65535)
@@ -120,7 +120,7 @@ class ReverseServerConfig(BaseModel):
     token: SecretStr = Field(min_length=32, max_length=256)
 
 
-class ReverseClientConfig(BaseModel):
+class ReverseClientConfig(BaseModel, extra="forbid"):
     mode: Literal["client"] = "client"
     remote_host: str = Field(min_length=1, max_length=253)
     remote_port: int = Field(ge=1, le=65535)

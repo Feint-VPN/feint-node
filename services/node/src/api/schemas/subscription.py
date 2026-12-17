@@ -12,7 +12,7 @@ class SubscriptionSettingsResponse(BaseModel):
     )
 
 
-class SubscriptionSettingsUpdateRequest(BaseModel):
+class SubscriptionSettingsUpdateRequest(BaseModel, extra="forbid"):
     sub_uri_template: str = Field(
         ...,
         min_length=1,

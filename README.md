@@ -277,8 +277,11 @@ sing-box at most once; an unchanged batch does neither.
 | `DELETE` | `/outbound/{outbound_id}/user/{user_id}` | Removes one user from the outbound. |
 | `DELETE` | `/outbound/{outbound_id}/users` | Removes up to 500 users from the outbound. |
 
-Bulk outbound access mutates one route rule and reloads the active runtime at
-most once.
+Bulk outbound access updates the affected rules and reloads the runtime at
+most once. Assigning a user already covered by a conditional rule on that
+outbound preserves the condition. New users join an unrestricted rule.
+Xray preserves destination port lists and rejects unsupported managed route
+conditions before replacing the generated configuration.
 Every supplied user must already exist on the node. Repeating an unchanged
 request performs no save or reload.
 

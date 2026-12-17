@@ -100,7 +100,7 @@ class ProductionUserContract(unittest.IsolatedAsyncioTestCase):
 
     async def test_multi_rule_transfer_and_removal_preserve_other_rules(self):
         await self.service.create_users(
-            [(name, None, None) for name in ("alice", "bob", "eve")]
+            [(name, None, None) for name in ("alice", "bob", "eve", "new")]
         )
         await self.routes.set("vpn", self.socks)
         config = await self.store.load()
@@ -116,9 +116,10 @@ class ProductionUserContract(unittest.IsolatedAsyncioTestCase):
             RouteRule(outbound="outbound:old", auth_user=["bob"]),
         ]
         await self.store.save(config)
-        await self.routes.add_users("vpn", {"bob"})
+        await self.routes.add_users("vpn", {"bob", "new"})
+        config.route.rules[2].auth_user = ["alice", "new"]
         self.assertEqual((await self.store.load()).route.rules, config.route.rules[:-1])
-        await self.routes.remove_users("vpn", {"alice", "bob"})
+        await self.routes.remove_users("vpn", {"alice", "bob", "new"})
         self.assertEqual(
             (await self.store.load()).route.rules,
             [
@@ -187,14 +188,14 @@ class ProductionUserContract(unittest.IsolatedAsyncioTestCase):
             request = asyncio.create_task(self.service.create_user("cancelled"))
             try:
                 self.assertTrue(await asyncio.to_thread(started.wait, 5))
-                request.cancel()
-                await asyncio.sleep(0)
-                premature_restore = restore.await_count
+                for _ in range(3):
+                    request.cancel()
+                    await asyncio.sleep(0)
+                restore.assert_not_awaited()
             finally:
                 release.set()
             with self.assertRaises(asyncio.CancelledError):
                 await request
-            self.assertEqual(premature_restore, 0)
             restore.assert_awaited_once()
         self.assertNotIn("cancelled", (await self.store.load()).usernames)
 

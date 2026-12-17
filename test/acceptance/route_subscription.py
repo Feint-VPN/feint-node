@@ -85,12 +85,20 @@ def main() -> None:
             ],
             "route": {
                 "rules": [
-                    {"auth_user": ["routed-user"], "outbound": "outbound:old-route"}
+                    {
+                        "auth_user": ["routed-user"],
+                        "outbound": "outbound:old-route",
+                        "port": [443, 8443],
+                    }
                 ],
                 "final": "direct",
             },
         }
         path.write_text(json.dumps(config), encoding="utf-8")
+        xray_path = Path(directory) / "xray.json"
+        render_xray_config(str(path), str(xray_path))
+        rule = json.loads(xray_path.read_bytes())["routing"]["rules"][0]
+        assert rule["user"] == ["routed-user"] and rule["port"] == "443,8443"
         os.environ.update(
             CONFIG_PATH=str(path),
             BACKUP_DIR=str(path.parent / "backups"),
@@ -149,18 +157,12 @@ def main() -> None:
                 "PUT", "/outbound/test", invalid, 422
             )
 
-            request(
-                "PUT",
-                "/outbound/new-route",
-                {
-                    "type": "socks",
-                    "server": "127.0.0.1",
-                    "server_port": 39084,
-                    "auth_users": [],
-                },
-            )
+            socks = {"type": "socks", "server": "127.0.0.1", "server_port": 39084}
+            request("PUT", "/outbound/new-route", socks)
             for _ in range(2):
                 request("POST", "/outbound/new-route/users", {"users": ["routed-user"]})
+            typo = socks | {"auth_user": ["routed-user"]}
+            request("PUT", "/outbound/new-route", typo, 422)
             request("DELETE", "/outbound/new-route", expected=409)
             persisted = json.loads(path.read_text(encoding="utf-8"))
             assignments = [
@@ -175,7 +177,6 @@ def main() -> None:
                 len(json.loads(backup.read_text(encoding="utf-8"))["outbounds"])
                 for backup in backups
             ) == [1, 2]
-            xray_path = Path(directory) / "xray.json"
             render_xray_config(str(path), str(xray_path))
             xray = json.loads(xray_path.read_text(encoding="utf-8"))
             xray_assignments = [
@@ -215,6 +216,16 @@ def main() -> None:
         finally:
             server.should_exit = True
             thread.join(timeout=5)
+
+        previous = xray_path.read_bytes()
+        config["route"]["rules"][0]["domain_suffix"] = [".example"]
+        path.write_text(json.dumps(config), encoding="utf-8")
+        try:
+            render_xray_config(str(path), str(xray_path))
+        except ValueError:
+            assert xray_path.read_bytes() == previous
+        else:
+            raise AssertionError("Unsupported route condition was silently dropped")
 
 
 if __name__ == "__main__":
