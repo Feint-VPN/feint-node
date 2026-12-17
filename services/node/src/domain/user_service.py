@@ -246,7 +246,7 @@ class UserService:
         _sync_v2ray_stats_users(config)
 
         await commit_config(self._store, self._runtime, config, backup)
-        logger.info("User deleted", extra={"extra_fields": {"username": username}})
+        logger.info("User deleted")
 
     async def get_user(self, username: str) -> dict:
         config = await self._store.load()

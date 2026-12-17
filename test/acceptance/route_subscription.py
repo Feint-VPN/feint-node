@@ -12,6 +12,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 
@@ -19,6 +21,7 @@ def main() -> None:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/node/src"))
     os.environ.update(
         DEV_MODE="true",
+        LOG_LEVEL="INFO",
         HIDE_ENDPOINTS="false",
         API_SECRET="local-acceptance-secret",
         SUBSCRIPTION_ENABLED="true",
@@ -111,9 +114,7 @@ def main() -> None:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
         server = uvicorn.Server(
-            uvicorn.Config(
-                app, host="127.0.0.1", port=port, log_level="error", lifespan="off"
-            )
+            uvicorn.Config(app, host="127.0.0.1", port=port, lifespan="off")
         )
         thread = threading.Thread(target=server.run, daemon=True)
         thread.start()
@@ -199,20 +200,24 @@ def main() -> None:
                 assert "@ru.example:443" in links[0], links
             try:
                 client.open(
-                    f"http://127.0.0.1:{port}/sub/unknown?server_domain=ru.example"
+                    f"http://127.0.0.1:{port}/sub/missing-user?server_domain=ru.example"
                 )
             except urllib.error.HTTPError as error:
                 assert error.code == 404
             else:
                 raise AssertionError("Unknown user must return 404")
+            request("DELETE", "/user/direct-user", {}, 200)
         finally:
             server.should_exit = True
             thread.join(timeout=5)
             app.dependency_overrides.clear()
-    print(
-        "Route reassignment is exclusive; both users receive one HY2 subscription link"
-    )
 
 
 if __name__ == "__main__":
-    main()
+    with redirect_stdout(StringIO()) as logs, redirect_stderr(logs):
+        main()
+    output = logs.getvalue()
+    for private in ("routed-user", "direct-user", "missing-user", "ru.example"):
+        assert private not in output, "Subscription data leaked into logs"
+    assert "/sub/{username}" in output
+    print("Route reassignment, HY2 subscriptions and request logging passed")

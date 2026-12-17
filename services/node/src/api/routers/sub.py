@@ -160,8 +160,6 @@ async def get_subscription(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
         ) from e
 
-    logger.info("Sub request: user='%s' domain='%s'", username, effective_domain)
-
     try:
         result = await svc.get_user_configs(username, effective_domain)
     except UserNotFoundError as e:
@@ -195,8 +193,6 @@ async def get_subscription(
 
     payload = "\n".join(uris)
     encoded = base64.b64encode(payload.encode()).decode()
-
-    logger.info("Sub generated: user='%s' protocols=%d", username, len(uris))
 
     return PlainTextResponse(
         content=encoded,

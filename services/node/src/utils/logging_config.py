@@ -135,6 +135,8 @@ class JSONFormatter(logging.Formatter):
 
 def configure_logging(log_level: str | None = None) -> None:
     """Configure structured JSON logging. Call once at startup."""
+    # Uvicorn logs the raw URL. The middleware logs the route template instead.
+    logging.getLogger("uvicorn.access").addFilter(lambda _: False)
     level = (log_level or os.getenv("LOG_LEVEL", "INFO")).upper()
     if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
         level = "INFO"

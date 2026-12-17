@@ -1,6 +1,7 @@
 """FastAPI application entry point."""
 
 import asyncio
+import logging
 import time
 from contextlib import asynccontextmanager
 
@@ -110,75 +111,33 @@ async def hide_endpoints(request: Request, call_next):
     return await call_next(request)
 
 
-# Request logging middleware
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
-    start_time = time.time()
-
-    # Log incoming request
-    logger.info(
-        "Incoming request: %s %s",
-        request.method,
-        request.url.path,
-        extra={
-            "extra_fields": {
-                "method": request.method,
-                "path": request.url.path,
-                "client_host": request.client.host if request.client else None,
-            }
-        },
-    )
-
+    """Log the matched route without exposing private URLs or exception text."""
+    start = time.perf_counter()
+    error = None
     try:
-        # Process request
         response = await call_next(request)
-
-        # Calculate processing time
-        process_time = time.time() - start_time
-
-        # Log response
-        logger.info(
-            "Request completed: %s %s - %d",
-            request.method,
-            request.url.path,
-            response.status_code,
-            extra={
-                "extra_fields": {
-                    "method": request.method,
-                    "path": request.url.path,
-                    "status_code": response.status_code,
-                    "process_time": f"{process_time:.3f}s",
-                }
-            },
-        )
-
-        return response
-
-    except Exception as e:
-        # Calculate processing time
-        process_time = time.time() - start_time
-
-        # Log error
-        logger.exception(
-            "Request failed: %s %s - %s",
-            request.method,
-            request.url.path,
-            e,
-            extra={
-                "extra_fields": {
-                    "method": request.method,
-                    "path": request.url.path,
-                    "process_time": f"{process_time:.3f}s",
-                    "error": str(e),
-                }
-            },
-        )
-
-        # Return 500 error
-        return JSONResponse(
+    except Exception as exc:  # noqa: BLE001 - Keep private data out of tracebacks.
+        error = type(exc).__name__
+        response = JSONResponse(
             status_code=500,
             content={"detail": "Internal server error"},
         )
+
+    route = request.scope.get("route")
+    logger.log(
+        logging.ERROR if response.status_code >= 500 else logging.INFO,
+        "HTTP request",
+        extra={
+            "method": request.method,
+            "path": route.path if route else None,
+            "status_code": response.status_code,
+            "process_time": f"{time.perf_counter() - start:.3f}s",
+            "error": error,
+        },
+    )
+    return response
 
 
 # Register routers
