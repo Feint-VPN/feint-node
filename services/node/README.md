@@ -33,24 +33,11 @@ There is one implementation path. The retired parallel `routers`, `schemas`,
 
 ## 🌙 Development
 
-Create the environment from the repository root:
-
-```powershell
-uv sync --locked --extra dev
-```
-
-Run formatting and lint checks from the root:
-
-```powershell
-uv run ruff format --check services/node/src
-uv run ruff check services/node/src
-```
+See [development](../../README.md#-development) for setup and checks.
 
 ## 🛸 Container
 
-The production image installs only `requirements.txt` and starts
-`uvicorn main:app`. The development-only linter is isolated in
-`requirements-dev.txt` and the `dev` uv extra.
+Build the API image from the repository root.
 
 ```bash
 docker build -t feint-node ./services/node

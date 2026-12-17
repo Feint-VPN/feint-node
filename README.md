@@ -596,8 +596,9 @@ uv sync --locked --extra dev
 Run quality checks:
 
 ```powershell
-uv run ruff format --check services/node/src
-uv run ruff check services/node/src
+uv run --extra dev ruff format --check services/node/src scripts test
+uv run --extra dev ruff check services/node/src scripts test
+uv run --extra dev basedpyright
 ```
 
 Run the development container:
@@ -607,9 +608,8 @@ cp .env.example .env.local
 python3 scripts/cli.py compose --dev up --build
 ```
 
-Production dependencies are in `services/node/requirements.txt`. Lint tools are isolated
-in `services/node/requirements-dev.txt` and the `dev` uv extra; they are not installed
-into the production image.
+The API image installs `services/node/requirements.txt`. The `dev` extra adds
+Ruff and basedpyright locally.
 
 ## 🛸 Deployment operations
 
