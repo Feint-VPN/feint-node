@@ -30,15 +30,7 @@ def main() -> None:
     )
 
     import uvicorn
-    from adapters.singbox_file_store import SingBoxFileStore
-    from adapters.url_builder import UrlBuilder
     from adapters.xray_config import render_xray_config
-    from api.depends.outbound import get_outbound_service
-    from api.depends.runtime import get_container_runtime
-    from api.depends.user import get_user_service
-    from domain.outbound_service import OutboundService
-    from domain.user_service import UserService
-    from main import app
 
     with tempfile.TemporaryDirectory(prefix="feint-route-sub-") as directory:
         path = Path(directory) / "config.json"
@@ -99,17 +91,13 @@ def main() -> None:
             },
         }
         path.write_text(json.dumps(config), encoding="utf-8")
-        store = SingBoxFileStore(str(path), str(Path(directory) / "backups"))
-        service = UserService(
-            store,
-            get_container_runtime(),
-            UrlBuilder("test-public-key", "test-short-id", "example.com"),
-            published_protocols=frozenset({"hysteria2"}),
-            hysteria2_public_port=443,
+        os.environ.update(
+            CONFIG_PATH=str(path),
+            BACKUP_DIR=str(path.parent / "backups"),
+            TRAFFIC_STATE_PATH=str(path.parent / "traffic.json"),
         )
-        app.dependency_overrides[get_user_service] = lambda: service
-        outbound_service = OutboundService(store, get_container_runtime())
-        app.dependency_overrides[get_outbound_service] = lambda: outbound_service
+        from main import app
+
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
@@ -152,6 +140,9 @@ def main() -> None:
 
             for route in ("/users", "/status", "/sub/settings"):
                 request("GET", route, expected=401, auth=False)
+            assert (
+                json.loads(request("GET", "/status", expected=200))["user_count"] == 2
+            )
             request("GET", "/openapi.json", expected=404, auth=False)
             invalid = {"type": "socks", "password": "private-value"}
             assert b"private-value" not in request(
@@ -168,11 +159,9 @@ def main() -> None:
                     "auth_users": [],
                 },
             )
-            request(
-                "POST",
-                "/outbound/new-route/users",
-                {"users": ["routed-user"]},
-            )
+            for _ in range(2):
+                request("POST", "/outbound/new-route/users", {"users": ["routed-user"]})
+            request("DELETE", "/outbound/new-route", expected=409)
             persisted = json.loads(path.read_text(encoding="utf-8"))
             assignments = [
                 rule["outbound"]
@@ -226,7 +215,6 @@ def main() -> None:
         finally:
             server.should_exit = True
             thread.join(timeout=5)
-            app.dependency_overrides.clear()
 
 
 if __name__ == "__main__":

@@ -16,8 +16,9 @@ from adapters.docker_runtime import NoopRuntime
 from adapters.singbox_file_store import SingBoxFileStore
 from adapters.url_builder import UrlBuilder
 from api.depends import authentication, runtime
-from domain.errors import SingBoxReloadError
-from domain.models import SingBoxConfig
+from domain.errors import OutboundInUseError, SingBoxReloadError, UserNotFoundError
+from domain.models import RouteRule, SingBoxConfig, SocksOutboundConfig
+from domain.outbound_service import OutboundService
 from domain.user_service import UserService
 
 
@@ -48,9 +49,12 @@ class ProductionUserContract(unittest.IsolatedAsyncioTestCase):
             )
         )
         self.runtime = NoopRuntime()
+        lock = asyncio.Lock()
         self.service = UserService(
-            self.store, self.runtime, UrlBuilder("", "", "node.test")
+            self.store, self.runtime, UrlBuilder("", "", "node.test"), lock
         )
+        self.routes = OutboundService(self.store, self.runtime, lock)
+        self.socks = SocksOutboundConfig(server="localhost", server_port=1080)
 
     async def asyncTearDown(self):
         self.directory.cleanup()
@@ -77,14 +81,91 @@ class ProductionUserContract(unittest.IsolatedAsyncioTestCase):
         for inbound in (await self.store.load()).inbounds:
             self.assertEqual({user.name for user in inbound.users}, names)
 
-    async def test_failed_reload_restores_previous_file(self):
-        before = (await self.store.load()).model_dump()
-        self.runtime.reload = AsyncMock(
-            side_effect=[SingBoxReloadError("injected"), None]
+    async def test_delete_checks_every_reference(self):
+        await self.routes.set("vpn", self.socks)
+        config = await self.store.load()
+        tag = "outbound:vpn"
+        config.route.rules = [
+            RouteRule(outbound=tag, port=[443]),
+            RouteRule(outbound=tag, auth_user=["alice"]),
+        ]
+        for final in ("direct", tag):
+            config.route.final = final
+            await self.store.save(config)
+            with self.assertRaises(OutboundInUseError):
+                await self.routes.delete("vpn")
+            config.route.rules.clear()
+
+    async def test_multi_rule_transfer_and_removal_preserve_other_rules(self):
+        await self.service.create_users(
+            [(name, None, None) for name in ("alice", "bob", "eve")]
         )
-        with self.assertRaises(SingBoxReloadError):
-            await self.service.create_user("failed")
-        self.assertEqual((await self.store.load()).model_dump(), before)
+        await self.routes.set("vpn", self.socks)
+        config = await self.store.load()
+        tag = "outbound:vpn"
+        foreign = [
+            RouteRule(outbound="direct", auth_user=["bob"]),
+            RouteRule(outbound=tag, port=[80]),
+        ]
+        config.route.rules = [
+            *foreign,
+            RouteRule(outbound=tag, auth_user=["alice"]),
+            RouteRule(outbound=tag, auth_user=["bob", "eve"], domain_suffix=[".test"]),
+            RouteRule(outbound="outbound:old", auth_user=["bob"]),
+        ]
+        await self.store.save(config)
+        await self.routes.add_users("vpn", {"bob"})
+        self.assertEqual((await self.store.load()).route.rules, config.route.rules[:-1])
+        await self.routes.remove_users("vpn", {"alice", "bob"})
+        self.assertEqual(
+            (await self.store.load()).route.rules,
+            [
+                *foreign,
+                RouteRule(outbound=tag, auth_user=["eve"], domain_suffix=[".test"]),
+            ],
+        )
+        await self.service.delete_user("bob")
+        await self.service.delete_user("eve")
+        self.assertEqual((await self.store.load()).route.rules, foreign)
+
+    async def test_retries_skip_backup_and_reload(self):
+        await self.service.create_user("alice")
+        self.socks.auth_users = {"alice"}
+        await self.routes.set("vpn", self.socks)
+        config = await self.store.load()
+        config.outbounds[-1].bind_interface = "eth0"
+        await self.store.save(config)
+        self.runtime.reload = AsyncMock()
+        with patch.object(self.store, "backup", wraps=self.store.backup) as backup:
+            await self.routes.set("vpn", self.socks)
+            await self.routes.add_users("vpn", {"alice"})
+            await self.routes.remove_user("vpn", "absent")
+            with self.assertRaises(UserNotFoundError):
+                await self.service.delete_user("absent")
+            backup.assert_not_awaited()
+            self.runtime.reload.assert_not_awaited()
+        self.assertEqual(await self.store.load(), config)
+
+    async def test_concurrent_user_and_route_changes_share_one_lock(self):
+        await self.service.create_user("alice")
+        await self.routes.set("vpn", self.socks)
+        await asyncio.gather(
+            self.routes.add_user("vpn", "alice"), self.service.create_user("bob")
+        )
+        saved = await self.store.load()
+        self.assertEqual(saved.usernames, {"alice", "bob"})
+        self.assertEqual(saved.route.rules[0].auth_user, ["alice"])
+
+    async def test_failed_reload_restores_previous_file(self):
+        path = self.store.config_path
+        before = await asyncio.to_thread(path.read_bytes) + b"\r\n"
+        await asyncio.to_thread(path.write_bytes, before)
+        for error in (SingBoxReloadError("injected"), asyncio.CancelledError()):
+            self.runtime.reload = AsyncMock(side_effect=[error, None])
+            with self.assertRaises(type(error)):
+                await self.service.create_user("failed")
+            self.assertEqual(await asyncio.to_thread(path.read_bytes), before)
+            self.assertEqual(self.runtime.reload.await_count, 2)
 
     async def test_backups_with_identical_clock_preserve_both_snapshots(self):
         with patch("adapters.singbox_file_store.datetime") as clock:

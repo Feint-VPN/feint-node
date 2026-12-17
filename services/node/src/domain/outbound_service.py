@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
+from domain.constants import OUTBOUND_PREFIX
 from domain.errors import (
     OutboundInUseError,
     OutboundNotFoundError,
@@ -13,13 +14,10 @@ from domain.models import (
     Hysteria2OutboundConfig,
     ManagedOutboundConfig,
     Outbound,
-    RouteRule,
     SingBoxConfig,
 )
 from domain.mutation import commit_config, serialized_mutation
 from domain.ports import IConfigStore, IContainerRuntime
-
-OUTBOUND_PREFIX = "outbound:"
 
 
 class OutboundService:
@@ -36,172 +34,90 @@ class OutboundService:
     @serialized_mutation
     async def set(self, outbound_id: str, value: ManagedOutboundConfig) -> None:
         config = await self._store.load()
-        users = {
-            user.name
-            for inbound in config.inbounds
-            for user in inbound.users
-            if user.name
-        }
-        if missing := value.auth_users - users:
-            raise OutboundUserNotFoundError(
-                f"Users not found: {', '.join(sorted(missing))}"
-            )
-
+        self._require_users(config, value.auth_users)
         tag = f"{OUTBOUND_PREFIX}{outbound_id}"
-        self._replace_outbound(config, tag, value)
-        self._replace_rule(config, tag, value.auth_users)
-        await commit_config(
-            self._store,
-            self._runtime,
-            config,
-            await self._store.backup(),
-        )
+        outbound_changed = self._replace_outbound(config, tag, value)
+        routes_changed = config.route.assign_users(tag, value.auth_users, replace=True)
+        if outbound_changed or routes_changed:
+            await commit_config(self._store, self._runtime, config)
 
     @serialized_mutation
     async def delete(self, outbound_id: str) -> None:
         config = await self._store.load()
-        tag = f"{OUTBOUND_PREFIX}{outbound_id}"
-        if not any(outbound.tag == tag for outbound in config.outbounds):
-            raise OutboundNotFoundError(f"Outbound not found: {outbound_id}")
-
-        rule = next((rule for rule in config.route.rules if rule.outbound == tag), None)
-        if rule and rule.auth_user:
+        outbound = self._require_outbound(config, outbound_id)
+        if config.route.final == outbound.tag or any(
+            rule.outbound == outbound.tag for rule in config.route.rules
+        ):
             raise OutboundInUseError(f"Outbound is still used: {outbound_id}")
+        config.outbounds.remove(outbound)
+        await commit_config(self._store, self._runtime, config)
 
-        config.outbounds = [
-            outbound for outbound in config.outbounds if outbound.tag != tag
-        ]
-        config.route.rules = [
-            rule for rule in config.route.rules if rule.outbound != tag
-        ]
-        await commit_config(
-            self._store,
-            self._runtime,
-            config,
-            await self._store.backup(),
-        )
-
-    @serialized_mutation
     async def add_user(self, outbound_id: str, user_id: str) -> None:
-        await self._add_users(outbound_id, {user_id})
+        await self.add_users(outbound_id, {user_id})
 
     @serialized_mutation
     async def add_users(self, outbound_id: str, user_ids: set[str]) -> None:
-        await self._add_users(outbound_id, user_ids)
-
-    async def _add_users(self, outbound_id: str, user_ids: set[str]) -> None:
         config = await self._store.load()
-        tag = f"{OUTBOUND_PREFIX}{outbound_id}"
-        if not any(outbound.tag == tag for outbound in config.outbounds):
-            raise OutboundNotFoundError(f"Outbound not found: {outbound_id}")
+        outbound = self._require_outbound(config, outbound_id)
+        self._require_users(config, user_ids)
+        if config.route.assign_users(outbound.tag, user_ids):
+            await commit_config(self._store, self._runtime, config)
 
-        users = {
-            user.name
-            for inbound in config.inbounds
-            for user in inbound.users
-            if user.name
-        }
-        if missing := user_ids - users:
+    async def remove_user(self, outbound_id: str, user_id: str) -> None:
+        await self.remove_users(outbound_id, {user_id})
+
+    @serialized_mutation
+    async def remove_users(self, outbound_id: str, user_ids: set[str]) -> None:
+        config = await self._store.load()
+        outbound = self._require_outbound(config, outbound_id)
+        if config.route.remove_users(user_ids, outbound=outbound.tag):
+            await commit_config(self._store, self._runtime, config)
+
+    @staticmethod
+    def _require_outbound(config: SingBoxConfig, outbound_id: str) -> Outbound:
+        tag = f"{OUTBOUND_PREFIX}{outbound_id}"
+        for outbound in config.outbounds:
+            if outbound.tag == tag:
+                return outbound
+        raise OutboundNotFoundError(f"Outbound not found: {outbound_id}")
+
+    @staticmethod
+    def _require_users(config: SingBoxConfig, users: set[str]) -> None:
+        if missing := users - config.usernames:
             raise OutboundUserNotFoundError(
                 f"Users not found: {', '.join(sorted(missing))}"
             )
 
-        rule = next((rule for rule in config.route.rules if rule.outbound == tag), None)
-        current = set(rule.auth_user or []) if rule is not None else set()
-        other_assignments = any(
-            other.outbound
-            and other.outbound.startswith(OUTBOUND_PREFIX)
-            and other.outbound != tag
-            and bool(user_ids.intersection(other.auth_user or []))
-            for other in config.route.rules
-        )
-        if user_ids <= current and not other_assignments:
-            return
-        self._replace_rule(config, tag, current | user_ids)
-        await commit_config(
-            self._store, self._runtime, config, await self._store.backup()
-        )
-
-    @serialized_mutation
-    async def remove_user(self, outbound_id: str, user_id: str) -> None:
-        await self._remove_users(outbound_id, {user_id})
-
-    @serialized_mutation
-    async def remove_users(self, outbound_id: str, user_ids: set[str]) -> None:
-        await self._remove_users(outbound_id, user_ids)
-
-    async def _remove_users(self, outbound_id: str, user_ids: set[str]) -> None:
-        config = await self._store.load()
-        tag = f"{OUTBOUND_PREFIX}{outbound_id}"
-        if not any(outbound.tag == tag for outbound in config.outbounds):
-            raise OutboundNotFoundError(f"Outbound not found: {outbound_id}")
-
-        rule = next((rule for rule in config.route.rules if rule.outbound == tag), None)
-        if rule is None or not user_ids.intersection(rule.auth_user or []):
-            return
-        rule.auth_user = [user for user in rule.auth_user or [] if user not in user_ids]
-        if not rule.auth_user:
-            config.route.rules.remove(rule)
-        await commit_config(
-            self._store, self._runtime, config, await self._store.backup()
-        )
-
     @staticmethod
     def _replace_outbound(
-        config: SingBoxConfig,
-        tag: str,
-        value: ManagedOutboundConfig,
-    ) -> None:
-        if isinstance(value, Hysteria2OutboundConfig):
-            data = value.model_dump(
-                exclude={"auth_users", "password", "obfs"},
-                exclude_none=True,
-            )
+        config: SingBoxConfig, tag: str, value: ManagedOutboundConfig
+    ) -> bool:
+        """Replace API-owned fields, retaining extensions for the same protocol."""
+        data = value.model_dump(
+            exclude={"auth_users", "password", "obfs"}, exclude_none=True
+        )
+        if value.password is not None:
             data["password"] = value.password.get_secret_value()
-            if value.obfs:
-                data["obfs"] = {
-                    "type": value.obfs.type,
-                    "password": value.obfs.password.get_secret_value(),
-                }
-        else:
-            data = value.model_dump(
-                exclude={"auth_users", "password"}, exclude_none=True
-            )
-            if value.password is not None:
-                data["password"] = value.password.get_secret_value()
-        outbound = Outbound(tag=tag, **data)
+        if isinstance(value, Hysteria2OutboundConfig) and value.obfs:
+            data["obfs"] = {
+                "type": value.obfs.type,
+                "password": value.obfs.password.get_secret_value(),
+            }
         for index, current in enumerate(config.outbounds):
-            if current.tag == tag:
-                config.outbounds[index] = outbound
-                return
-        config.outbounds.append(outbound)
-
-    @staticmethod
-    def _replace_rule(config: SingBoxConfig, tag: str, users: set[str]) -> None:
-        for rule in config.route.rules:
-            if (
-                rule.outbound
-                and rule.outbound.startswith(OUTBOUND_PREFIX)
-                and rule.outbound != tag
-                and rule.auth_user
-            ):
-                rule.auth_user = [user for user in rule.auth_user if user not in users]
-
-        config.route.rules = [
-            rule
-            for rule in config.route.rules
-            if rule.outbound != tag
-            and not (
-                rule.outbound
-                and rule.outbound.startswith(OUTBOUND_PREFIX)
-                and not rule.auth_user
-            )
-        ]
-        if users:
-            config.route.rules.append(
-                RouteRule(
-                    action="route",
-                    auth_user=sorted(users),
-                    outbound=tag,
+            if current.tag != tag:
+                continue
+            if current.type == value.type:
+                previous = current.model_extra or {}
+                for key in ("tls", "obfs"):
+                    if key in data and isinstance(previous.get(key), dict):
+                        data[key] = {**previous[key], **data[key]}
+                data.update(
+                    current.model_dump(exclude={"tag", *type(value).model_fields})
                 )
-            )
+            outbound = Outbound(tag=tag, **data)
+            if current == outbound:
+                return False
+            config.outbounds[index] = outbound
+            return True
+        config.outbounds.append(Outbound(tag=tag, **data))
+        return True

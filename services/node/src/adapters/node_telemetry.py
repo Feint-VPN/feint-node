@@ -44,14 +44,7 @@ class NodeTelemetryService:
         return NodeTelemetryStatus(
             uptime=self._format_uptime(self._read_uptime_seconds()),
             configuration_available=True,
-            user_count=len(
-                {
-                    user.name
-                    for inbound in config.inbounds
-                    for user in inbound.users
-                    if user.name
-                }
-            ),
+            user_count=len(config.usernames),
             protocols=self._protocols(config),
         )
 

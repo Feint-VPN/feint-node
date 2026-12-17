@@ -1,7 +1,6 @@
 """Adapter: read/write sing-box config.json atomically."""
 
 import asyncio
-import json
 import os
 import tempfile
 from datetime import UTC, datetime
@@ -24,77 +23,54 @@ class SingBoxFileStore(IConfigStore):
         return await asyncio.to_thread(self._load)
 
     def _load(self) -> SingBoxConfig:
-        if not self.config_path.exists():
-            raise FileNotFoundError(f"Config not found: {self.config_path}")
-        with open(self.config_path, encoding="utf-8") as f:
-            return SingBoxConfig(**json.load(f))
+        return SingBoxConfig.model_validate_json(self.config_path.read_bytes())
 
     async def save(self, config: SingBoxConfig) -> None:
-        await asyncio.to_thread(self._save, config)
-
-    def _save(self, config: SingBoxConfig) -> None:
-        fd, tmp = tempfile.mkstemp(
-            dir=self.config_path.parent, prefix=".cfg_", suffix=".tmp"
-        )
+        # A cancelled to_thread call can still replace the file after rollback.
+        write = asyncio.create_task(asyncio.to_thread(self._replace, config))
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(
-                    config.model_dump(mode="json", exclude_none=True),
-                    f,
-                    indent=2,
-                    ensure_ascii=False,
-                )
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, self.config_path)
-            os.chmod(self.config_path, 0o600)
-        except Exception:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
+            await asyncio.shield(write)
+        except asyncio.CancelledError:
+            await write
             raise
 
     async def backup(self) -> str:
         return await asyncio.to_thread(self._backup)
 
     def _backup(self) -> str:
-        if not self.config_path.exists():
-            raise FileNotFoundError(f"Config not found: {self.config_path}")
         self.backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         ts = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S")
-        with open(self.config_path, encoding="utf-8") as src:
-            data = src.read()
-        fd, dest = tempfile.mkstemp(
-            dir=self.backup_dir, prefix=f"config_{ts}_", suffix=".json"
+        return self._write(
+            self.backup_dir, f"config_{ts}_", self.config_path.read_bytes()
         )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as dst:
-                dst.write(data)
-                dst.flush()
-                os.fsync(dst.fileno())
-            os.chmod(dest, 0o600)
-        except Exception:
-            os.unlink(dest)
-            raise
-        return dest
 
     async def restore(self, backup_path: str) -> None:
-        await asyncio.to_thread(self._restore, backup_path)
+        await asyncio.to_thread(self._replace, Path(backup_path))
 
-    def _restore(self, backup_path: str) -> None:
-        src = Path(backup_path)
-        if not src.exists():
-            raise FileNotFoundError(f"Backup not found: {backup_path}")
-        fd, tmp = tempfile.mkstemp(
-            dir=self.config_path.parent, prefix=".restore_", suffix=".tmp"
+    def _replace(self, source: SingBoxConfig | Path) -> None:
+        """Atomically publish a new configuration or the exact backup bytes."""
+        data = (
+            source.read_bytes()
+            if isinstance(source, Path)
+            else source.model_dump_json(exclude_none=True, indent=2).encode()
         )
+        pending = self._write(self.config_path.parent, ".cfg_", data)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(src.read_text(encoding="utf-8"))
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, self.config_path)
-            os.chmod(self.config_path, 0o600)
-        except Exception:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
+            os.replace(pending, self.config_path)
+        except OSError:
+            os.unlink(pending)
             raise
+
+    @staticmethod
+    def _write(directory: Path, prefix: str, data: bytes) -> str:
+        """Write and flush a unique private file before exposing its path."""
+        fd, path = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=".json")
+        try:
+            with os.fdopen(fd, "wb") as file:
+                file.write(data)
+                file.flush()
+                os.fsync(file.fileno())
+        except Exception:
+            os.unlink(path)
+            raise
+        return path

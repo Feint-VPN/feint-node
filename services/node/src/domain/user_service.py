@@ -43,10 +43,6 @@ def _find_inbound(config: SingBoxConfig, tag: str) -> Inbound | None:
     return next((ib for ib in config.inbounds if ib.tag == tag), None)
 
 
-def _user_in(inbound: Inbound, username: str) -> bool:
-    return any(u.name == username for u in inbound.users)
-
-
 def _find_user(inbound: Inbound, username: str) -> InboundUser | None:
     return next((u for u in inbound.users if u.name == username), None)
 
@@ -74,15 +70,6 @@ def _published_protocols(
 
 
 def _sync_v2ray_stats_users(config: SingBoxConfig) -> None:
-    users = sorted(
-        {
-            user.name
-            for inbound in config.inbounds
-            for user in inbound.users
-            if user.name
-        }
-    )
-
     experimental = dict(config.experimental or {})
     v2ray_api = dict(experimental.get("v2ray_api") or {})
     stats = dict(v2ray_api.get("stats") or {})
@@ -90,7 +77,7 @@ def _sync_v2ray_stats_users(config: SingBoxConfig) -> None:
     if not v2ray_api.get("listen"):
         v2ray_api["listen"] = "0.0.0.0:10085"
     stats["enabled"] = True
-    stats["users"] = users
+    stats["users"] = sorted(config.usernames)
     v2ray_api["stats"] = stats
     experimental["v2ray_api"] = v2ray_api
     config.experimental = experimental
@@ -164,18 +151,15 @@ class UserService:
 
         created = []
         for username, requested_uuid, requested_password in users:
-            existing = [
-                user
-                for _, inbound in configured
-                if (user := _find_user(inbound, username)) is not None
-            ]
+            existing = []
+            missing = []
+            for protocol, inbound in configured:
+                if user := _find_user(inbound, username):
+                    existing.append(user)
+                else:
+                    missing.append((protocol, inbound))
             if existing and not skip_existing:
                 raise UserAlreadyExistsError(f"User '{username}' already exists")
-            missing = [
-                (protocol, inbound)
-                for protocol, inbound in configured
-                if not _user_in(inbound, username)
-            ]
             if not missing:
                 continue
 
@@ -206,8 +190,7 @@ class UserService:
 
         _sync_v2ray_stats_users(config)
 
-        backup = await self._store.backup()
-        await commit_config(self._store, self._runtime, config, backup)
+        await commit_config(self._store, self._runtime, config)
 
         logger.info("Users created", extra={"extra_fields": {"count": len(created)}})
         return created
@@ -215,7 +198,6 @@ class UserService:
     @serialized_mutation
     async def delete_user(self, username: str) -> None:
         config = await self._store.load()
-        backup = await self._store.backup()
 
         removed = False
         for tag in PROTOCOL_TAGS.values():
@@ -230,22 +212,10 @@ class UserService:
         if not removed:
             raise UserNotFoundError(f"User '{username}' not found")
 
-        for rule in config.route.rules:
-            if rule.auth_user and username in rule.auth_user:
-                rule.auth_user.remove(username)
-        config.route.rules = [
-            rule
-            for rule in config.route.rules
-            if not (
-                rule.outbound
-                and rule.outbound.startswith("outbound:")
-                and not rule.auth_user
-            )
-        ]
-
+        config.route.remove_users({username})
         _sync_v2ray_stats_users(config)
 
-        await commit_config(self._store, self._runtime, config, backup)
+        await commit_config(self._store, self._runtime, config)
         logger.info("User deleted")
 
     async def get_user(self, username: str) -> dict:

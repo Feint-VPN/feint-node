@@ -2,6 +2,7 @@
 
 from typing import Annotated, Any, Literal
 
+from domain.constants import OUTBOUND_PREFIX
 from pydantic import BaseModel, Field, SecretStr, model_validator
 
 
@@ -181,6 +182,57 @@ class Route(BaseModel):
     rule_set: list[RuleSet] = []
     final: str = "direct"
 
+    def remove_users(
+        self, users: set[str], *, outbound: str | None = None, keep: str | None = None
+    ) -> bool:
+        """Remove matching assignments without dropping unrelated routing rules."""
+        changed = False
+        for index in reversed(range(len(self.rules))):
+            rule = self.rules[index]
+            if (
+                not rule.outbound
+                or not rule.outbound.startswith(OUTBOUND_PREFIX)
+                or rule.outbound == keep
+                or (outbound is not None and rule.outbound != outbound)
+                or not rule.auth_user
+                or users.isdisjoint(rule.auth_user)
+            ):
+                continue
+            rule.auth_user = [user for user in rule.auth_user if user not in users]
+            if not rule.auth_user:
+                self.rules.pop(index)
+            changed = True
+        return changed
+
+    def assign_users(self, tag: str, users: set[str], *, replace: bool = False) -> bool:
+        """Keep existing conditions and assign new users to an unrestricted rule."""
+        current = set()
+        target = None
+        for rule in self.rules:
+            if rule.outbound != tag or not rule.auth_user:
+                continue
+            current.update(rule.auth_user)
+            if rule.action in (None, "route") and rule.model_fields_set <= {
+                "action",
+                "auth_user",
+                "outbound",
+            }:
+                target = rule
+
+        changed = self.remove_users(users, keep=tag)
+        if missing := users - current:
+            if target is None:
+                self.rules.append(
+                    RouteRule(action="route", outbound=tag, auth_user=sorted(missing))
+                )
+            else:
+                target.auth_user = sorted(missing.union(target.auth_user or []))
+            changed = True
+        if replace and current - users:
+            self.remove_users(current - users, outbound=tag)
+            changed = True
+        return changed
+
 
 class LogConfig(BaseModel):
     model_config = {"extra": "allow"}
@@ -198,3 +250,12 @@ class SingBoxConfig(BaseModel):
     outbounds: list[Outbound]
     route: Route
     experimental: dict[str, Any] | None = None
+
+    @property
+    def usernames(self) -> set[str]:
+        return {
+            user.name
+            for inbound in self.inbounds
+            for user in inbound.users
+            if user.name
+        }

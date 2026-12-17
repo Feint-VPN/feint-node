@@ -36,15 +36,13 @@ async def commit_config(
     store: IConfigStore,
     runtime: IContainerRuntime,
     config: SingBoxConfig,
-    backup: str,
 ) -> None:
+    """Snapshot the persisted state once, immediately before saving a change."""
+    backup = await store.backup()
     try:
         await store.save(config)
         await runtime.reload()
-    except asyncio.CancelledError:
-        await _rollback(store, runtime, backup)
-        raise
-    except Exception:
+    except (Exception, asyncio.CancelledError):
         await _rollback(store, runtime, backup)
         raise
 
