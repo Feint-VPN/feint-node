@@ -1,14 +1,14 @@
 # Feint Node Runtime 👾
 
 <p align="center">
-  <img src="../static/banner.png" alt="Feint Node banner">
+  <img src="../../static/banner.png" alt="Feint Node banner">
 </p>
 
 > 🌙 The Python runtime inside one Feint node.
 
 This directory contains the FastAPI application, its active contracts and the
 production Docker image. The complete installation, security, endpoint and
-operations guide lives in the repository [README](../README.md).
+operations guide lives in the repository [README](../../README.md).
 
 ## ✨ Runtime path
 
@@ -42,8 +42,8 @@ uv sync --locked --extra dev
 Run formatting and lint checks from the root:
 
 ```powershell
-uv run ruff format --check node/src
-uv run ruff check node/src
+uv run ruff format --check services/node/src
+uv run ruff check services/node/src
 ```
 
 ## 🛸 Container
@@ -53,7 +53,7 @@ The production image installs only `requirements.txt` and starts
 `requirements-dev.txt` and the `dev` uv extra.
 
 ```bash
-docker build -t feint-node ./node
+docker build -t feint-node ./services/node
 ```
 
 The image runs as `appuser`, reads `/opt/sing-box/config.json`, stores backups

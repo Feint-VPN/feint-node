@@ -16,7 +16,7 @@ from pathlib import Path
 
 
 def main() -> None:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "node" / "src"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/node/src"))
     os.environ.update(
         DEV_MODE="true",
         HIDE_ENDPOINTS="false",

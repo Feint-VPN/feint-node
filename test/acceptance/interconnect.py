@@ -139,7 +139,7 @@ def allow_speed_sink(path: Path, address: str, port: int) -> None:
 
 
 def run() -> None:
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root))
     from scripts.configure_interconnect import entry_config, exit_config
 

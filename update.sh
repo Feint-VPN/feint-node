@@ -47,7 +47,7 @@ docker compose version >/dev/null || die "docker compose is required"
 cd "$INSTALL_DIR"
 ENV_FILE="$INSTALL_DIR/.env.local"
 source "$INSTALL_DIR/scripts/lib/ports.sh"
-COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$INSTALL_DIR/docker-compose.yml")
+COMPOSE=(python3 "$INSTALL_DIR/scripts/cli.py" compose)
 CONFIG_PATH="$(env_get CONFIG_PATH "$ENV_FILE" /opt/sing-box/config.json)"
 VPN_RUNTIME="$(env_get VPN_RUNTIME "$ENV_FILE" sing-box)"
 XRAY_CONFIG_PATH="$(env_get XRAY_CONFIG_PATH "$ENV_FILE" /opt/sing-box/xray.json)"
@@ -85,6 +85,9 @@ rollback() {
     set +e
     error "Update failed; restoring the previous deployment"
     git reset --hard "$OLD_COMMIT"
+    if [[ ! -f deploy/docker-compose.yml ]]; then
+        COMPOSE=(docker compose --env-file "$ENV_FILE" -f docker-compose.yml)
+    fi
     cp "$ENV_BACKUP" "$ENV_FILE"
     restore_image "$OLD_NODE_IMAGE" "$NODE_IMAGE"
     restore_image "$OLD_RUNTIME_IMAGE" "$VPN_RUNTIME_IMAGE"

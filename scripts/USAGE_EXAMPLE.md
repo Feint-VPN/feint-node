@@ -59,8 +59,8 @@ second SSH session when prompted. Feint does not manage host firewall rules.
 ```bash
 bash scripts/ports.sh show
 bash scripts/ports.sh check
-docker compose --env-file .env.local ps
-docker compose --env-file .env.local logs --tail=100 vpn-node-api
+python3 scripts/cli.py compose ps
+python3 scripts/cli.py compose logs --tail=100 vpn-node-api
 ```
 
 Check the API locally:
@@ -98,10 +98,10 @@ Run Compose with the runtime environment file so its variable substitutions use
 the deployed values:
 
 ```bash
-docker compose --env-file .env.local ps
-docker compose --env-file .env.local logs -f sing-box
+python3 scripts/cli.py compose ps
+python3 scripts/cli.py compose logs -f sing-box
 sudo bash ./update.sh
 ```
 
 `update.sh` keeps `.env.local`, including port assignments, API secret, and
-Docker group ID. It does not require local edits to `docker-compose.yml`.
+Docker group ID. It does not require local edits to `deploy/docker-compose.yml`.

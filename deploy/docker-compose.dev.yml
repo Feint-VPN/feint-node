@@ -1,7 +1,7 @@
 services:
   vpn-node-api:
     build:
-      context: ./node
+      context: ./services/node
       dockerfile: Dockerfile
     container_name: vpn-node-api-dev
     user: root          # dev only — gives write access to the volume
@@ -26,7 +26,7 @@ services:
 
   rathole:
     build:
-      context: ./rathole
+      context: ./services/rathole
       dockerfile: Dockerfile
     container_name: feint-rathole-dev
     user: root

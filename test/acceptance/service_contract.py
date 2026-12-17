@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "node/src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/node/src"))
 
 from adapters.docker_runtime import NoopRuntime
 from adapters.singbox_file_store import SingBoxFileStore

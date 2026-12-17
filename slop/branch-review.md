@@ -1,12 +1,12 @@
 # Node branch review
 
-Review base `node/dev` at `7d74859`. The [review standard](../docs/code-style.md) defines
+Review base `node/dev` at `7d74859`. The [review standard](../CONTRIBUTING.md) defines
 the target design. This review covers committed branch tips and selected behavior.
 Production snapshots, stashes and private deployment data stay outside integration.
 
 ## Findings
 
-**P1 · Preserve all routing assignments.** In [OutboundService](../node/src/domain/outbound_service.py)
+**P1 · Preserve all routing assignments.** In [OutboundService](../services/node/src/domain/outbound_service.py)
 lines 67, 109 and 139, lookup stops at the first matching rule. With a port rule
 followed by a user rule for the same outbound, deletion succeeded and removed both
 rules. Removing the assigned user separately returned successfully but left the
@@ -16,12 +16,12 @@ reference before deletion and preserve unrelated selectors when editing membersh
 Test both rule orders and reopen the saved file to verify the result.
 
 **P1 · Keep private subscription paths out of logs.** Local HTTP tests on both
-trees logged the full subscription path. [Request logging](../node/src/main.py)
-includes the path in messages and structured fields. The [subscription handler](../node/src/api/routers/sub.py)
+trees logged the full subscription path. [Request logging](../services/node/src/main.py)
+includes the path in messages and structured fields. The [subscription handler](../services/node/src/api/routers/sub.py)
 also logs identifiers on the review base. Use route templates, cover error and
 access logs, and assert that a synthetic subscriber identifier never appears.
 
-**P1 · Scope API configuration to its owner.** Rendering [Compose](../docker-compose.yml)
+**P1 · Scope API configuration to its owner.** Rendering [Compose](../deploy/docker-compose.yml)
 with a placeholder showed that all four services received the API secret. Scope
 each service to its required variables and verify the resulting service environments
 with synthetic data. Check installation, certificate renewal and updates before rollout.
@@ -29,7 +29,7 @@ with synthetic data. Check installation, certificate renewal and updates before 
 **P1 · Preserve independent backups during migration.** The layout branch at
 `7e85d4f` uses a timestamp and opens the destination for writing in
 `services/node/src/store/configuration.py`. Two saves with a fixed clock returned
-the same backup path. Retain the [exclusive file creation](../node/src/adapters/singbox_file_store.py)
+the same backup path. Retain the [exclusive file creation](../services/node/src/adapters/singbox_file_store.py)
 from dev and verify that both snapshots restore independently.
 
 **P2 · Align verification with the checkout.** Pipeline's node adapter expects

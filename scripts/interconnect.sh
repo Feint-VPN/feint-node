@@ -7,11 +7,11 @@ cd "$INSTALL_DIR"
 [[ -f interconnect.json ]] || { echo "Missing interconnect.json" >&2; exit 1; }
 
 INTERCONNECT_NODE_VOLUME="$(
-    docker compose --env-file .env.local -f docker-compose.yml config --format json |
+    python3 scripts/cli.py compose config --format json |
         python3 -c 'import json,sys; print(json.load(sys.stdin)["volumes"]["sing-box-data"]["name"])'
 )"
 docker volume inspect "$INTERCONNECT_NODE_VOLUME" >/dev/null
 export INTERCONNECT_NODE_VOLUME
 
-docker compose --env-file .env.local -p "$(basename "$INSTALL_DIR")-interconnect" \
-    -f docker-compose.interconnect.yml "$@"
+docker compose --project-directory . --env-file .env.local -p "$(basename "$INSTALL_DIR")-interconnect" \
+    -f deploy/docker-compose.interconnect.yml "$@"

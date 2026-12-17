@@ -218,7 +218,7 @@ apt_install() {
 info "Updating package index..."
 run apt-get update
 
-for pkg in curl git ca-certificates gnupg lsb-release openssl iproute2; do
+for pkg in python3 curl git ca-certificates gnupg lsb-release openssl iproute2; do
     if ! dpkg -s "$pkg" &>/dev/null; then
         info "Installing $pkg..."
         apt_install "$pkg"
@@ -494,7 +494,7 @@ else
     # a missing cert file.  Re-enable after the cert is issued:
     #   sed -i 's/^TLS_ENABLED=.*/TLS_ENABLED=true/' .env.local
     #   sed -i 's/^API_USE_SSL=.*/API_USE_SSL=true/' .env.local
-    #   docker compose restart vpn-node-api
+    #   python3 scripts/cli.py compose restart vpn-node-api
     env_set "TLS_ENABLED"  "false" "$ENV_FILE"
     env_set "API_USE_SSL"  "false" "$ENV_FILE"
 fi
@@ -503,7 +503,7 @@ fi
 header "Step 6 / 6 — Start containers"
 
 # Compose reads API_PORT and DOCKER_GID from the declarative .env.local file.
-compose() { docker compose --env-file "$ENV_FILE" "$@"; }
+compose() { python3 "$INSTALL_DIR/scripts/cli.py" compose "$@"; }
 
 info "Pulling service images..."
 run compose pull vpn-node-api sing-box rathole
@@ -646,10 +646,10 @@ echo -e "  curl -sk -H 'X-API-Secret: <read it from .env.local>' \\"
 echo -e "    'https://${DOMAIN}:${API_PORT}/sub/alice?server_domain=${DOMAIN}'"
 echo ""
 echo -e "  ${CYAN}# Check container status${NC}"
-echo -e "  docker compose -f ${INSTALL_DIR}/docker-compose.yml ps"
+echo -e "  python3 ${INSTALL_DIR}/scripts/cli.py compose ps"
 echo ""
 echo -e "  ${BOLD}Config file:${NC} ${INSTALL_DIR}/.env.local"
-echo -e "  ${BOLD}Logs:${NC}        docker compose -f ${INSTALL_DIR}/docker-compose.yml logs -f"
+echo -e "  ${BOLD}Logs:${NC}        python3 ${INSTALL_DIR}/scripts/cli.py compose logs -f"
 echo ""
 warn "Keep ${ENV_FILE} private: it contains the API credentials."
 echo ""

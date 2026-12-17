@@ -1,9 +1,16 @@
 # Feint Node review standard
 
-Use this guide for Python changes and code review. The [current source](../node/src/)
+Use this guide for Python changes and code review. The [current source](services/node/src/)
 separates API, domain and adapters. The plan is to migrate
 to feature packages and trial a Unit of Work. Keep changes scoped and preserve
 HTTP, SDK, configuration and deployment compatibility during migration.
+
+## Little Fix (LF)
+
+Make the smallest change that fully solves the problem and follows this guide.
+First look for code you can delete. Then reuse existing behavior or configuration.
+Add only what is still missing. Preserve unrelated behavior and verify the fix.
+Keep the code readable even when a shorter version is possible.
 
 ## Feature ownership
 
@@ -119,7 +126,7 @@ class CreateUserRequest(RequestModel):
 
 ## Python conventions
 
-- Follow the repository's [Ruff and basedpyright settings](../pyproject.toml).
+- Follow the repository's [Ruff and basedpyright settings](pyproject.toml).
   Prefer abstract collection types that express the operations required.
 - Put constants in dedicated files, separate from consumers. Use `UPPER_SNAKE_CASE`.
   Prefer `StrEnum` for shared choices and inline `Literal` for local type constraints.
@@ -136,11 +143,9 @@ class CreateUserRequest(RequestModel):
 
 ## Tests and review evidence
 
-The [current suite](../acceptance/README.md) lives in `acceptance/`. After the
-layout migration, mirror feature packages under `services/node/tests/` and
-keep node integration tests there. Keep cross-service integration, operator
-contracts and acceptance in the root `tests/` directory. Update Pipeline paths
-alongside moves so existing scenarios still run.
+Keep [acceptance scenarios](test/acceptance/README.md) in `test/acceptance/`
+and shared fixtures in `test/fixtures/`. Mirror feature packages in service tests.
+Update Pipeline paths alongside moves so existing scenarios still run.
 
 Test observable behavior through public APIs. Prefer real temporary files and
 isolated resources. Substitute only the boundaries needed to reproduce failures.

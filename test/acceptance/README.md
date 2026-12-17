@@ -9,9 +9,10 @@ Run against disposable resources, never against a production database or client 
 | `runtime.py --image IMAGE` | Published API image with real sing-box and Xray cores; subscription URI import, HTTPS/UDP, user CRUD, bulk/paging, stats persistence, route assignment and failed-mutation rollback | Disposable Docker stacks on Linux; not installer/update/SSH/ACME acceptance |
 
 ```bash
-python acceptance/route_subscription.py
-python acceptance/interconnect.py
-python acceptance/runtime.py --image ghcr.io/feint-vpn/feint-node:sha-COMMIT
+python test/acceptance/service_contract.py
+python test/acceptance/route_subscription.py
+python test/acceptance/interconnect.py
+python test/acceptance/runtime.py --image ghcr.io/feint-vpn/feint-node:sha-COMMIT
 ```
 
 The runtime scenario requires Docker Compose, Python 3.11+, OpenSSL and curl on the
@@ -35,7 +36,7 @@ to pipeline's ignored `.state`, not Git. Prefer an immutable image digest.
 
 ## Release gate
 
-Feature branch from `dev` → publish image → SW acceptance → merge/push `dev` →
+Feature branch from `dev` → publish image → SW acceptance → reviewed PR into `dev` →
 repeat SW acceptance. `main` requires the owner's separate manual approval.
 Runtime acceptance alone is **not** permission to skip clean installation, update,
 port changes, backup restoration or deployment rollback. Those must have their own
