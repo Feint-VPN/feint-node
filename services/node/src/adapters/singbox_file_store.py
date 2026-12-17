@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from domain.models import SingBoxConfig
+from domain.mutation import finish_before_cancel
 from domain.ports import IConfigStore
 
 
@@ -28,11 +29,7 @@ class SingBoxFileStore(IConfigStore):
     async def save(self, config: SingBoxConfig) -> None:
         # A cancelled to_thread call can still replace the file after rollback.
         write = asyncio.create_task(asyncio.to_thread(self._replace, config))
-        try:
-            await asyncio.shield(write)
-        except asyncio.CancelledError:
-            await write
-            raise
+        await finish_before_cancel(write)
 
     async def backup(self) -> str:
         return await asyncio.to_thread(self._backup)

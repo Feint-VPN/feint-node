@@ -32,6 +32,19 @@ def serialized_mutation(method: Mutation) -> Mutation:
     return cast(Mutation, wrapped)
 
 
+async def finish_before_cancel(task: asyncio.Task[None]) -> None:
+    """Keep the mutation lock until the write or rollback finishes."""
+    cancelled = None
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+    task.result()
+    if cancelled is not None:
+        raise cancelled
+
+
 async def commit_config(
     store: IConfigStore,
     runtime: IContainerRuntime,
@@ -43,7 +56,9 @@ async def commit_config(
         await store.save(config)
         await runtime.reload()
     except (Exception, asyncio.CancelledError):
-        await _rollback(store, runtime, backup)
+        await finish_before_cancel(
+            asyncio.create_task(_rollback(store, runtime, backup))
+        )
         raise
 
 
@@ -61,4 +76,4 @@ async def _rollback(
         ) from error
 
 
-__all__ = ("commit_config", "serialized_mutation")
+__all__ = ("commit_config", "finish_before_cancel", "serialized_mutation")
