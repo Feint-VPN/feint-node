@@ -57,15 +57,15 @@ class RatholeRuntime:
         previous_config = self._read_optional(self._config_path)
         previous_state = self._read_optional(self._state_path)
         try:
-            self._write_atomic(self._config_path, config)
+            self._write_atomic(self._config_path, config.encode())
             self._write_atomic(
                 self._state_path,
-                json.dumps(state, separators=(",", ":")) + "\n",
+                (json.dumps(state, separators=(",", ":")) + "\n").encode(),
             )
             self._restart()
         except Exception as error:
-            self._restore(self._config_path, previous_config)
-            self._restore(self._state_path, previous_state)
+            self._write_atomic(self._config_path, previous_config)
+            self._write_atomic(self._state_path, previous_state)
             with suppress(Exception):
                 self._restart()
             if isinstance(error, ReverseTunnelError):
@@ -193,25 +193,20 @@ class RatholeRuntime:
         return path.read_bytes() if path.exists() else None
 
     @staticmethod
-    def _restore(path: Path, content: bytes | None) -> None:
+    def _write_atomic(path: Path, content: bytes | None) -> None:
+        """Replace or restore private state, removing files absent before rollback."""
         if content is None:
             path.unlink(missing_ok=True)
             return
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-
-    @staticmethod
-    def _write_atomic(path: Path, content: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary = tempfile.mkstemp(
             dir=path.parent, prefix=f".{path.name}."
         )
         try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            with os.fdopen(descriptor, "wb") as file:
                 file.write(content)
                 file.flush()
                 os.fsync(file.fileno())
-            os.chmod(temporary, 0o600)
             os.replace(temporary, path)
         except Exception:
             Path(temporary).unlink(missing_ok=True)

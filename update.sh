@@ -88,7 +88,7 @@ rollback() {
     if [[ ! -f deploy/docker-compose.yml ]]; then
         COMPOSE=(docker compose --env-file "$ENV_FILE" -f docker-compose.yml)
     fi
-    cp "$ENV_BACKUP" "$ENV_FILE"
+    install -m 600 -o 1000 -g 1000 "$ENV_BACKUP" "$ENV_FILE"
     restore_image "$OLD_NODE_IMAGE" "$NODE_IMAGE"
     restore_image "$OLD_RUNTIME_IMAGE" "$OLD_RUNTIME_REF"
     restore_image "$OLD_CERTBOT_IMAGE" certbot/certbot:latest
@@ -127,9 +127,7 @@ sync_template() {
     "${COMPOSE[@]}" cp "$ruleset" "vpn-node-api:/opt/sing-box/geoip-ru.srs"
     rm -f "$ruleset"
     "${COMPOSE[@]}" exec -T vpn-node-api python "$helper" \
-        "$template" "$CONFIG_PATH" "$CONFIG_PATH.next" </dev/null
-    "${COMPOSE[@]}" exec -T vpn-node-api mv \
-        "$CONFIG_PATH.next" "$CONFIG_PATH" </dev/null
+        "$template" "$CONFIG_PATH" </dev/null
     prepare_runtime_config
     "${COMPOSE[@]}" restart sing-box
 }
@@ -284,6 +282,7 @@ env_set REALITY_SERVER_NAME \
     "$ENV_FILE"
 
 chmod 600 "$ENV_FILE"
+chown 1000:1000 "$ENV_FILE"
 
 COMPOSE_RELAY_VOL="$(basename "$INSTALL_DIR")_relay-data"
 docker volume create "$COMPOSE_RELAY_VOL" >/dev/null 2>&1 || true

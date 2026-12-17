@@ -95,6 +95,10 @@ class ProductionUserContract(unittest.IsolatedAsyncioTestCase):
             await self.store.save(config)
             second = await self.store.backup()
         self.assertNotEqual(first, second)
+        if os.name == "posix":
+            for path, mode in ((self.store.backup_dir, 0o700), (Path(first), 0o600)):
+                info = await asyncio.to_thread(path.stat)
+                self.assertEqual(info.st_mode & 0o777, mode)
         first_data = await asyncio.to_thread(Path(first).read_text)
         second_data = await asyncio.to_thread(Path(second).read_text)
         self.assertEqual(json.loads(first_data)["log"]["level"], "info")

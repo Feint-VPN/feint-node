@@ -148,9 +148,8 @@ class Settings:
     def _persist_env_value(self, key: str, value: str) -> None:
         self.ENV_FILE_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-        lines: list[str] = []
-        if self.ENV_FILE_PATH.exists():
-            lines = self.ENV_FILE_PATH.read_text(encoding="utf-8").splitlines()
+        self.ENV_FILE_PATH.touch(mode=0o600)
+        lines = self.ENV_FILE_PATH.read_text(encoding="utf-8").splitlines()
 
         replacement = f"{key}={value}"
         for index, line in enumerate(lines):

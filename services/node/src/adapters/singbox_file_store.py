@@ -20,9 +20,6 @@ class SingBoxFileStore(IConfigStore):
         self.config_path = Path(config_path)
         self.backup_dir = Path(backup_dir)
 
-    def _ensure_backup_dir(self) -> None:
-        self.backup_dir.mkdir(parents=True, exist_ok=True)
-
     async def load(self) -> SingBoxConfig:
         return await asyncio.to_thread(self._load)
 
@@ -62,7 +59,7 @@ class SingBoxFileStore(IConfigStore):
     def _backup(self) -> str:
         if not self.config_path.exists():
             raise FileNotFoundError(f"Config not found: {self.config_path}")
-        self._ensure_backup_dir()
+        self.backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         ts = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S")
         with open(self.config_path, encoding="utf-8") as src:
             data = src.read()
