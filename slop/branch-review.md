@@ -1,6 +1,6 @@
 # Node branch review
 
-Review base `node/dev` at `7d74859`. The [review standard](code-style.md) defines
+Review base `node/dev` at `7d74859`. The [review standard](../docs/code-style.md) defines
 the target design. This review covers committed branch tips and selected behavior.
 Production snapshots, stashes and private deployment data stay outside integration.
 
