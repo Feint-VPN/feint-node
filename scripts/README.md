@@ -103,8 +103,8 @@ python3 scripts/cli.py compose restart sing-box
 Run the read-only deployment checks before collecting individual logs:
 
 ```bash
-sudo bash scripts/diagnose.sh
-sudo bash scripts/diagnose.sh --logs 50
+sudo python3 scripts/cli.py diagnose
+sudo python3 scripts/cli.py diagnose --logs 50
 ```
 
 The command checks configuration, containers, authenticated `/status`, the

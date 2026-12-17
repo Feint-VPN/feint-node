@@ -23,6 +23,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Check operator commands before building
+        run: |
+          cp .env.example .env.local
+          python3 scripts/cli.py diagnose --help
+          python3 scripts/cli.py compose config --quiet
+          python3 scripts/cli.py compose --dev config --quiet
+          INTERCONNECT_NODE_VOLUME=fixture-data docker compose --project-directory . \
+            -f deploy/docker-compose.interconnect.yml config --quiet
+
       - uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR
