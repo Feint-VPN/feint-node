@@ -4,6 +4,8 @@ Run against disposable resources, never against a production database or client 
 
 | Scenario | Evidence | Boundaries |
 | --- | --- | --- |
+| `service_contract.py` | Configuration writes, rollback, credentials, routing and statistics wire format | Temporary files and a simulated runtime |
+| `compose_contract.py` | CLI working directory, volume identity, secret scope and dev build paths | Docker Compose CLI and a temporary installation, no containers |
 | `route_subscription.py` | HTTP route assignment, URI publication, extra-field preservation, idempotent bulk creation | Development runtime; no VPN connection |
 | `interconnect.py` | Real authenticated SOCKS/UoT TCP and UDP echo, unauthenticated rejection | Private Docker network, not a public subscriber network |
 | `runtime.py --image IMAGE` | Published API image with real sing-box and Xray cores; subscription URI import, HTTPS/UDP, user CRUD, bulk/paging, stats persistence, route assignment and failed-mutation rollback | Disposable Docker stacks on Linux; not installer/update/SSH/ACME acceptance |
@@ -11,6 +13,7 @@ Run against disposable resources, never against a production database or client 
 ```bash
 python test/acceptance/service_contract.py
 python test/acceptance/route_subscription.py
+python test/acceptance/compose_contract.py
 python test/acceptance/interconnect.py
 python test/acceptance/runtime.py --image ghcr.io/feint-vpn/feint-node:sha-COMMIT
 ```

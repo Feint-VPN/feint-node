@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/node/src"
 
 from adapters.docker_runtime import NoopRuntime
 from adapters.singbox_file_store import SingBoxFileStore
+from adapters.traffic_tracker import _QUERY_STATS_REQUEST
 from adapters.url_builder import UrlBuilder
 from api.depends import authentication, runtime
 from domain.errors import OutboundInUseError, SingBoxReloadError, UserNotFoundError
@@ -129,6 +130,18 @@ class ProductionUserContract(unittest.IsolatedAsyncioTestCase):
         await self.service.delete_user("eve")
         self.assertEqual((await self.store.load()).route.rules, foreign)
 
+    async def test_outbound_keeps_credentials_without_request_fields(self):
+        outbound = SocksOutboundConfig.model_validate(
+            dict(
+                server="localhost", server_port=1080, username="peer", password="p:a/ss"
+            )
+        )
+        await self.routes.set("vpn", outbound)
+        raw = await asyncio.to_thread(self.store.config_path.read_bytes)
+        saved = json.loads(raw)["outbounds"][-1]
+        self.assertEqual(saved["password"], "p:a/ss")
+        self.assertNotIn("auth_users", saved)
+
     async def test_retries_skip_backup_and_reload(self):
         await self.service.create_user("alice")
         self.socks.auth_users = {"alice"}
@@ -185,6 +198,21 @@ class ProductionUserContract(unittest.IsolatedAsyncioTestCase):
             restore.assert_awaited_once()
         self.assertNotIn("cancelled", (await self.store.load()).usernames)
 
+    async def test_failed_replace_preserves_config_and_removes_pending_file(self):
+        path = self.store.config_path
+        before = await asyncio.to_thread(path.read_bytes)
+        config = await self.store.load()
+        config.log.level = "debug"
+        with (
+            patch("os.replace", side_effect=PermissionError),
+            self.assertRaises(PermissionError),
+        ):
+            await self.store.save(config)
+        self.assertEqual(await asyncio.to_thread(path.read_bytes), before)
+        self.assertEqual(
+            await asyncio.to_thread(lambda: list(path.parent.iterdir())), [path]
+        )
+
     async def test_failed_reload_restores_previous_file(self):
         path = self.store.config_path
         before = await asyncio.to_thread(path.read_bytes) + b"\r\n"
@@ -216,6 +244,15 @@ class ProductionUserContract(unittest.IsolatedAsyncioTestCase):
 
 
 class CompositionContract(unittest.TestCase):
+    def test_stats_query_matches_v2ray_wire_format(self):
+        request = _QUERY_STATS_REQUEST(
+            pattern="user>>>", reset=True, patterns=["user>>>"], regexp=True
+        )
+        self.assertEqual(
+            request.SerializeToString(),
+            b"\x0a\x07user>>>\x10\x01\x1a\x07user>>>\x20\x01",
+        )
+
     def test_auth_type_narrowing_preserves_missing_default_and_matching_cases(self):
         for configured, supplied, expected in (
             (None, None, False),
