@@ -1,5 +1,8 @@
 services:
   feint-interconnect:
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "3"}
     image: ${INTERCONNECT_IMAGE:-ghcr.io/feint-vpn/feint-sing-box:v1.13.19-feint.1}
     network_mode: host
     volumes:
