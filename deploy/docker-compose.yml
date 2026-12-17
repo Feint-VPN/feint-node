@@ -46,8 +46,6 @@ services:
     container_name: ${VPN_RUNTIME_CONTAINER_NAME:-sing-box}
     user: "1000:1000"
     network_mode: host
-    env_file:
-      - .env.local
     volumes:
       - sing-box-data:/opt/sing-box
       - certbot-certs:/etc/letsencrypt:ro
@@ -59,8 +57,6 @@ services:
     image: certbot/certbot:latest
     container_name: certbot
     network_mode: host
-    env_file:
-      - .env.local
     volumes:
       - certbot-certs:/etc/letsencrypt
       - certbot-www:/var/www/certbot
@@ -73,8 +69,8 @@ services:
     container_name: ${RATHOLE_CONTAINER_NAME:-feint-rathole}
     user: "1000:1000"
     network_mode: host
-    env_file:
-      - .env.local
+    environment:
+      - RATHOLE_CONFIG_PATH=${RATHOLE_CONFIG_PATH:-/opt/relay/rathole.toml}
     volumes:
       - relay-data:/opt/relay
     restart: unless-stopped

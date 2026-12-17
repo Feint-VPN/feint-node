@@ -27,7 +27,8 @@ jobs:
         run: |
           cp .env.example .env.local
           python3 scripts/cli.py diagnose --help
-          python3 scripts/cli.py compose config --quiet
+          python3 scripts/cli.py compose config --format json |
+            jq -e '.services | map_values(select(.environment.API_SECRET)) | keys == ["vpn-node-api"]'
           python3 scripts/cli.py compose --dev config --quiet
           INTERCONNECT_NODE_VOLUME=fixture-data docker compose --project-directory . \
             -f deploy/docker-compose.interconnect.yml config --quiet
