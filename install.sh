@@ -474,30 +474,10 @@ if ! docker run --rm \
     die "Could not obtain a TLS certificate for ${DOMAIN}"
 fi
 
-CERT_PATH="/var/lib/docker/volumes/${COMPOSE_CERT_VOL}/_data/live/${DOMAIN}/fullchain.pem"
-if [[ -f "$CERT_PATH" ]]; then
-    success "Certificate obtained for ${DOMAIN}"
-
-    # The API container runs as appuser uid=1000, so make the issued certs
-    # readable inside the compose volume mounted at /etc/letsencrypt.
-    info "Fixing certificate permissions in ${COMPOSE_CERT_VOL}..."
-    docker run --rm \
-        --entrypoint sh \
-        -v "${COMPOSE_CERT_VOL}:/certs" \
-        certbot/certbot -c "chmod -R a+r /certs \
-            && find /certs -type d -exec chmod a+x {} +" >/dev/null
-    success "Certificates are ready in ${COMPOSE_CERT_VOL}"
-else
-    warn "Certificate not yet available — disabling SSL for initial startup."
-    warn "Make sure your DNS A record for ${DOMAIN} points to ${SERVER_IP}"
-    # Disable SSL in .env.local so uvicorn starts instead of crashing on
-    # a missing cert file.  Re-enable after the cert is issued:
-    #   sed -i 's/^TLS_ENABLED=.*/TLS_ENABLED=true/' .env.local
-    #   sed -i 's/^API_USE_SSL=.*/API_USE_SSL=true/' .env.local
-    #   python3 scripts/cli.py compose restart vpn-node-api
-    env_set "TLS_ENABLED"  "false" "$ENV_FILE"
-    env_set "API_USE_SSL"  "false" "$ENV_FILE"
-fi
+docker run --rm -i --entrypoint sh \
+    -v "${COMPOSE_CERT_VOL}:/etc/letsencrypt" \
+    certbot/certbot -s -- "$DOMAIN" < scripts/cert-permissions.sh
+success "Certificates are ready in ${COMPOSE_CERT_VOL}"
 
 # ── step 6: build and start containers ───────────────────────────────────────
 header "Step 6 / 6 — Start containers"

@@ -222,6 +222,9 @@ env_set DOCKER_GID "$DOCKER_GID" "$ENV_FILE"
 info "Pulling service images"
 "${COMPOSE[@]}" pull certbot sing-box vpn-node-api rathole
 
+"${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh certbot \
+    -s -- "$(env_get SERVER_DOMAIN "$ENV_FILE")" < scripts/cert-permissions.sh
+
 if [[ -z "$(env_get REALITY_PRIVATE_KEY "$ENV_FILE")" \
     || -z "$(env_get REALITY_PUBLIC_KEY "$ENV_FILE")" \
     || -z "$(env_get REALITY_SHORT_ID "$ENV_FILE")" ]]; then
