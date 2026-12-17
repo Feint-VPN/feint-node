@@ -76,7 +76,12 @@ wait_for_status() {
 
 restore_image() {
     local image_id="$1" image_ref="$2"
-    [[ -z "$image_id" ]] || docker tag "$image_id" "$image_ref"
+    [[ -n "$image_id" ]] || return 0
+    if [[ "$image_ref" == *@* ]]; then
+        docker image inspect "$image_ref" >/dev/null
+    else
+        docker tag "$image_id" "$image_ref"
+    fi
 }
 
 rollback() {
