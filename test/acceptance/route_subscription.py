@@ -127,20 +127,36 @@ def main() -> None:
             client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
             def request(
-                method: str, route: str, body: dict, expected: int = 204
-            ) -> None:
-                with client.open(
-                    urllib.request.Request(
-                        f"http://127.0.0.1:{port}{route}",
-                        data=json.dumps(body).encode(),
-                        headers={
-                            "Content-Type": "application/json",
-                            "X-API-Secret": "local-acceptance-secret",
-                        },
-                        method=method,
-                    )
-                ) as response:
+                method: str,
+                route: str,
+                body: dict | None = None,
+                expected: int = 204,
+                *,
+                auth: bool = True,
+            ) -> bytes:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}{route}",
+                    data=json.dumps(body).encode() if body is not None else None,
+                    headers={"Content-Type": "application/json"},
+                    method=method,
+                )
+                if auth:
+                    req.add_header("X-API-Secret", "local-acceptance-secret")
+                try:
+                    response = client.open(req)
+                except urllib.error.HTTPError as error:
+                    response = error
+                with response:
                     assert response.status == expected
+                    return response.read()
+
+            for route in ("/users", "/status", "/sub/settings"):
+                request("GET", route, expected=401, auth=False)
+            request("GET", "/openapi.json", expected=404, auth=False)
+            invalid = {"type": "socks", "password": "private-value"}
+            assert b"private-value" not in request(
+                "PUT", "/outbound/test", invalid, 422
+            )
 
             request(
                 "PUT",
@@ -190,22 +206,22 @@ def main() -> None:
             request("POST", "/users", {"users": [{"username": "new-user"}]}, 200)
             assert sorted((Path(directory) / "backups").glob("config_*.json")) == before
             for name in users:
-                with client.open(
-                    f"http://127.0.0.1:{port}/sub/{name}?server_domain=ru.example"
-                ) as response:
-                    assert response.status == 200
-                    links = base64.b64decode(response.read()).decode().splitlines()
+                payload = request(
+                    "GET",
+                    f"/sub/{name}?server_domain=ru.example",
+                    expected=200,
+                    auth=False,
+                )
+                links = base64.b64decode(payload).decode().splitlines()
                 assert len(links) == 1, links
                 assert links[0].startswith("hysteria2://"), links
                 assert "@ru.example:443" in links[0], links
-            try:
-                client.open(
-                    f"http://127.0.0.1:{port}/sub/missing-user?server_domain=ru.example"
-                )
-            except urllib.error.HTTPError as error:
-                assert error.code == 404
-            else:
-                raise AssertionError("Unknown user must return 404")
+            request(
+                "GET",
+                "/sub/missing-user?server_domain=ru.example",
+                expected=404,
+                auth=False,
+            )
             request("DELETE", "/user/direct-user", {}, 200)
         finally:
             server.should_exit = True

@@ -110,6 +110,8 @@ class CompositionContract(unittest.TestCase):
         for configured, supplied, expected in (
             (None, None, False),
             ("change-me-in-production", "change-me-in-production", False),
+            ("   ", "   ", False),
+            ("synthetic-test-secret", "\xff", False),
             ("synthetic-test-secret", None, False),
             ("synthetic-test-secret", "", False),
             ("synthetic-test-secret", "other", False),

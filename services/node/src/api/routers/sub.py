@@ -18,7 +18,6 @@ from api.schemas.subscription import (
     SubscriptionSettingsResponse,
     SubscriptionSettingsUpdateRequest,
 )
-from domain.errors import UserNotFoundError
 from domain.user_service import UserService
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import PlainTextResponse
@@ -160,10 +159,7 @@ async def get_subscription(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
         ) from e
 
-    try:
-        result = await svc.get_user_configs(username, effective_domain)
-    except UserNotFoundError as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    result = await svc.get_user_configs(username, effective_domain)
 
     configs = result.get("configs", {})
 

@@ -7,9 +7,6 @@ from api.schemas.reverse import ReverseKeyResponse, ReverseStateResponse
 from domain.errors import ReverseTunnelError
 from domain.models import ReverseTunnelConfig
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from utils.logging_config import get_logger
-
-logger = get_logger(__name__)
 
 router = APIRouter(
     prefix="/reverse",
@@ -25,7 +22,9 @@ async def get_reverse(
     try:
         state = await runtime.get_state()
     except ReverseTunnelError as error:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Reverse transport state is unreadable"
+        ) from error
     mode = str(state.pop("mode", "disabled"))
     return ReverseStateResponse(mode=mode, details=state)
 
@@ -47,14 +46,7 @@ async def set_reverse(
     body: ReverseTunnelConfig,
     runtime: RatholeRuntime = Depends(get_reverse_runtime),
 ) -> Response:
-    try:
-        await runtime.configure(body)
-    except ReverseTunnelError as error:
-        logger.exception("Failed to configure reverse transport")
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            "Reverse transport update failed",
-        ) from error
+    await runtime.configure(body)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -62,12 +54,5 @@ async def set_reverse(
 async def delete_reverse(
     runtime: RatholeRuntime = Depends(get_reverse_runtime),
 ) -> Response:
-    try:
-        await runtime.disable()
-    except ReverseTunnelError as error:
-        logger.exception("Failed to disable reverse transport")
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            "Reverse transport update failed",
-        ) from error
+    await runtime.disable()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

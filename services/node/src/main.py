@@ -9,7 +9,6 @@ from adapters.node_telemetry import NodeTelemetryService
 from adapters.traffic_tracker import TrafficTracker
 from api.contract import API_VERSION
 from api.depends import (
-    configured_api_secret,
     get_container_runtime,
     get_node_telemetry_service,
     get_traffic_tracker,
@@ -24,8 +23,20 @@ from api.schemas.system import (
     NodeStatus,
     NodeStatusResponse,
 )
+from domain.errors import (
+    ConfigRollbackError,
+    InboundNotFoundError,
+    OutboundInUseError,
+    OutboundNotFoundError,
+    OutboundUserNotFoundError,
+    ReverseTunnelError,
+    SingBoxReloadError,
+    UserAlreadyExistsError,
+    UserNotFoundError,
+)
 from domain.ports import IContainerRuntime
 from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.routing import Match
 from utils.logging_config import configure_logging, get_logger
@@ -89,25 +100,42 @@ def _matches_declared_route(request: Request) -> bool:
     return False
 
 
-def _hidden_response() -> Response:
-    """Return the same empty response for hidden and unknown endpoints."""
-    return Response(status_code=404)
+@app.exception_handler(OutboundNotFoundError)
+@app.exception_handler(OutboundUserNotFoundError)
+@app.exception_handler(UserNotFoundError)
+async def not_found(_: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, status_code=404)
+
+
+@app.exception_handler(OutboundInUseError)
+@app.exception_handler(UserAlreadyExistsError)
+async def conflict(_: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """Keep field errors without echoing credential-bearing inputs."""
+    detail = [
+        {key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()
+    ]
+    return JSONResponse({"detail": detail}, status_code=422)
 
 
 @app.middleware("http")
 async def hide_endpoints(request: Request, call_next):
     """Hide API discovery details from unauthenticated callers when enabled."""
-    if settings.HIDE_ENDPOINTS and (
-        not _matches_declared_route(request)
-        or not is_valid_api_secret(request.headers.get("X-API-Secret"))
+    is_docs = settings.DEV_MODE and request.scope["path"] in (
+        app.docs_url,
+        app.redoc_url,
+        app.openapi_url,
+        app.swagger_ui_oauth2_redirect_url,
+    )
+    if (settings.HIDE_ENDPOINTS or is_docs) and (
+        not is_valid_api_secret(request.headers.get("X-API-Secret"))
+        or not _matches_declared_route(request)
     ):
-        return _hidden_response()
-    if request.url.path == "/status" and not is_valid_api_secret(
-        request.headers.get("X-API-Secret")
-    ):
-        if configured_api_secret() is None:
-            return JSONResponse({"detail": "API auth not configured"}, status_code=500)
-        return JSONResponse({"detail": "Invalid API secret"}, status_code=401)
+        return Response(status_code=404)
     return await call_next(request)
 
 
@@ -120,10 +148,14 @@ async def log_requests(request: Request, call_next):
         response = await call_next(request)
     except Exception as exc:  # noqa: BLE001 - Keep private data out of tracebacks.
         error = type(exc).__name__
-        response = JSONResponse(
-            status_code=500,
-            content={"detail": "Internal server error"},
-        )
+        match exc:
+            case InboundNotFoundError() | SingBoxReloadError() | ConfigRollbackError():
+                detail = "Node configuration update failed"
+            case ReverseTunnelError():
+                detail = "Reverse transport update failed"
+            case _:
+                detail = "Internal server error"
+        response = JSONResponse({"detail": detail}, status_code=500)
 
     route = request.scope.get("route")
     logger.log(
