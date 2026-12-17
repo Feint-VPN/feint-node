@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
@@ -155,6 +156,34 @@ class ProductionUserContract(unittest.IsolatedAsyncioTestCase):
         saved = await self.store.load()
         self.assertEqual(saved.usernames, {"alice", "bob"})
         self.assertEqual(saved.route.rules[0].auth_user, ["alice"])
+
+    async def test_cancelled_write_finishes_before_rollback(self):
+        started = threading.Event()
+        release = threading.Event()
+        replace = os.replace
+
+        def delayed_replace(source, destination):
+            started.set()
+            self.assertTrue(release.wait(5))
+            replace(source, destination)
+
+        with (
+            patch("os.replace", delayed_replace),
+            patch.object(self.store, "restore", wraps=self.store.restore) as restore,
+        ):
+            request = asyncio.create_task(self.service.create_user("cancelled"))
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 5))
+                request.cancel()
+                await asyncio.sleep(0)
+                premature_restore = restore.await_count
+            finally:
+                release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await request
+            self.assertEqual(premature_restore, 0)
+            restore.assert_awaited_once()
+        self.assertNotIn("cancelled", (await self.store.load()).usernames)
 
     async def test_failed_reload_restores_previous_file(self):
         path = self.store.config_path

@@ -22,6 +22,20 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.11"
+
+      - name: Check node code and contracts
+        run: |
+          uv sync --locked --extra dev
+          source .venv/bin/activate
+          ruff check services/node/src scripts test
+          ruff format --check services/node/src scripts test
+          basedpyright
+          git ls-files -z '*.sh' | xargs -0 -n1 bash -n
+          python test/acceptance/service_contract.py
+          python test/acceptance/route_subscription.py
 
       - name: Check operator commands before building
         run: |
