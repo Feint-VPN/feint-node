@@ -47,7 +47,7 @@ docker compose version >/dev/null || die "docker compose is required"
 cd "$INSTALL_DIR"
 ENV_FILE="$INSTALL_DIR/.env.local"
 source "$INSTALL_DIR/scripts/lib/ports.sh"
-COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$INSTALL_DIR/docker-compose.yml")
+COMPOSE=(python3 "$INSTALL_DIR/scripts/cli.py" compose)
 CONFIG_PATH="$(env_get CONFIG_PATH "$ENV_FILE" /opt/sing-box/config.json)"
 VPN_RUNTIME="$(env_get VPN_RUNTIME "$ENV_FILE" sing-box)"
 XRAY_CONFIG_PATH="$(env_get XRAY_CONFIG_PATH "$ENV_FILE" /opt/sing-box/xray.json)"
@@ -76,19 +76,28 @@ wait_for_status() {
 
 restore_image() {
     local image_id="$1" image_ref="$2"
-    [[ -z "$image_id" ]] || docker tag "$image_id" "$image_ref"
+    [[ -n "$image_id" ]] || return 0
+    if [[ "$image_ref" == *@* ]]; then
+        docker image inspect "$image_ref" >/dev/null
+    else
+        docker tag "$image_id" "$image_ref"
+    fi
 }
 
 rollback() {
     local status=$?
     trap - ERR
-    set +e
+    trap 'error "Rollback incomplete; inspect $ENV_BACKUP, $CONFIG_BACKUP and $RULESET_BACKUP"' EXIT
     error "Update failed; restoring the previous deployment"
     git reset --hard "$OLD_COMMIT"
-    cp "$ENV_BACKUP" "$ENV_FILE"
+    if [[ ! -f deploy/docker-compose.yml ]]; then
+        COMPOSE=(docker compose --env-file "$ENV_FILE" -f docker-compose.yml)
+    fi
+    install -m 600 -o 1000 -g 1000 "$ENV_BACKUP" "$ENV_FILE"
     restore_image "$OLD_NODE_IMAGE" "$NODE_IMAGE"
-    restore_image "$OLD_RUNTIME_IMAGE" "$VPN_RUNTIME_IMAGE"
-    restore_image "$OLD_CERTBOT_IMAGE" "$CERTBOT_IMAGE"
+    restore_image "$OLD_RUNTIME_IMAGE" "$OLD_RUNTIME_REF"
+    restore_image "$OLD_CERTBOT_IMAGE" certbot/certbot:latest
+    restore_image "$OLD_RATHOLE_IMAGE" "$RATHOLE_IMAGE"
     "${COMPOSE[@]}" up -d --no-build --remove-orphans
     "${COMPOSE[@]}" cp "$CONFIG_BACKUP" "vpn-node-api:$CONFIG_PATH"
     "${COMPOSE[@]}" cp "$RULESET_BACKUP" "vpn-node-api:/opt/sing-box/geoip-ru.srs"
@@ -96,11 +105,9 @@ rollback() {
         "chown 1000:1000 '$CONFIG_PATH' && chmod 600 '$CONFIG_PATH' && chmod 644 /opt/sing-box/geoip-ru.srs" </dev/null
     prepare_runtime_config
     "${COMPOSE[@]}" restart sing-box
-    if wait_for_status; then
-        success "Previous deployment restored"
-    else
-        error "Rollback incomplete; inspect $ENV_BACKUP and $CONFIG_BACKUP"
-    fi
+    wait_for_status
+    trap - EXIT
+    success "Previous deployment restored"
     exit "$status"
 }
 
@@ -125,9 +132,7 @@ sync_template() {
     "${COMPOSE[@]}" cp "$ruleset" "vpn-node-api:/opt/sing-box/geoip-ru.srs"
     rm -f "$ruleset"
     "${COMPOSE[@]}" exec -T vpn-node-api python "$helper" \
-        "$template" "$CONFIG_PATH" "$CONFIG_PATH.next" </dev/null
-    "${COMPOSE[@]}" exec -T vpn-node-api mv \
-        "$CONFIG_PATH.next" "$CONFIG_PATH" </dev/null
+        "$template" "$CONFIG_PATH" </dev/null
     prepare_runtime_config
     "${COMPOSE[@]}" restart sing-box
 }
@@ -178,12 +183,19 @@ cp "$ENV_FILE" "$ENV_BACKUP"
 NODE_IMAGE="$(env_get NODE_IMAGE "$ENV_FILE" ghcr.io/feint-vpn/feint-node:latest)"
 SINGBOX_IMAGE="$(env_get SINGBOX_IMAGE "$ENV_FILE" ghcr.io/feint-vpn/feint-sing-box:v1.13.19-feint.2)"
 XRAY_IMAGE="$(env_get XRAY_IMAGE "$ENV_FILE" ghcr.io/feint-vpn/feint-xray:v26.7.28-feint.1)"
+RATHOLE_IMAGE="$(env_get RATHOLE_IMAGE "$ENV_FILE" ghcr.io/feint-vpn/feint-rathole:v0.5.0-feint.1)"
+OLD_RUNTIME_REF="$(env_get VPN_RUNTIME_IMAGE "$ENV_FILE" "$SINGBOX_IMAGE")"
+OLD_NODE_IMAGE="$("${COMPOSE[@]}" images -q vpn-node-api)"
+OLD_RUNTIME_IMAGE="$("${COMPOSE[@]}" images -q sing-box)"
+OLD_CERTBOT_IMAGE="$("${COMPOSE[@]}" images -q certbot)"
+OLD_RATHOLE_IMAGE="$("${COMPOSE[@]}" images -q rathole)"
+trap rollback ERR
+
 if [[ "$VPN_RUNTIME" == xray && "$XRAY_IMAGE" == ghcr.io/xtls/xray-core:26.7.28 ]]; then
     XRAY_IMAGE=ghcr.io/feint-vpn/feint-xray:v26.7.28-feint.1
     [[ "$BRANCH" == main ]] || XRAY_IMAGE="ghcr.io/feint-vpn/feint-xray:${BRANCH//\//-}"
     env_set XRAY_IMAGE "$XRAY_IMAGE" "$ENV_FILE"
 fi
-RATHOLE_IMAGE="$(env_get RATHOLE_IMAGE "$ENV_FILE" ghcr.io/feint-vpn/feint-rathole:v0.5.0-feint.1)"
 env_set RATHOLE_IMAGE "$RATHOLE_IMAGE" "$ENV_FILE"
 if [[ "$VPN_RUNTIME" == sing-box && ( "$SINGBOX_IMAGE" == ghcr.io/feint-vpn/feint-sing-box:v1.13.12-feint.1 || "$SINGBOX_IMAGE" == ghcr.io/feint-vpn/feint-sing-box:v1.13.19-feint.1 ) ]]; then
     SINGBOX_IMAGE=ghcr.io/feint-vpn/feint-sing-box:v1.13.19-feint.2
@@ -202,12 +214,6 @@ else
     env_set VPN_RUNTIME_CONTAINER_NAME sing-box "$ENV_FILE"
     env_set VPN_RUNTIME_COMMAND 'run -c /opt/sing-box/config.json' "$ENV_FILE"
 fi
-CERTBOT_IMAGE="certbot/certbot:latest"
-OLD_NODE_IMAGE="$("${COMPOSE[@]}" images -q vpn-node-api)"
-OLD_RUNTIME_IMAGE="$("${COMPOSE[@]}" images -q sing-box)"
-OLD_CERTBOT_IMAGE="$("${COMPOSE[@]}" images -q certbot)"
-
-trap rollback ERR
 
 DOCKER_GID="$(getent group docker | cut -d: -f3)"
 if [[ -z "$DOCKER_GID" ]]; then
@@ -218,6 +224,9 @@ env_set DOCKER_GID "$DOCKER_GID" "$ENV_FILE"
 
 info "Pulling service images"
 "${COMPOSE[@]}" pull certbot sing-box vpn-node-api rathole
+
+"${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh certbot \
+    -s -- "$(env_get SERVER_DOMAIN "$ENV_FILE")" < scripts/cert-permissions.sh
 
 if [[ -z "$(env_get REALITY_PRIVATE_KEY "$ENV_FILE")" \
     || -z "$(env_get REALITY_PUBLIC_KEY "$ENV_FILE")" \
@@ -278,6 +287,7 @@ env_set REALITY_SERVER_NAME \
     "$ENV_FILE"
 
 chmod 600 "$ENV_FILE"
+chown 1000:1000 "$ENV_FILE"
 
 COMPOSE_RELAY_VOL="$(basename "$INSTALL_DIR")_relay-data"
 docker volume create "$COMPOSE_RELAY_VOL" >/dev/null 2>&1 || true

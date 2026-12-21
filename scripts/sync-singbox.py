@@ -6,9 +6,11 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
-template_path, current_path, output_path = map(Path, sys.argv[1:4])
+template_path, current_path = map(Path, sys.argv[1:3])
+output_path = Path(sys.argv[3]) if len(sys.argv) > 3 else current_path
 
 values = {
     "DOMAIN": os.environ["SERVER_DOMAIN"],
@@ -73,4 +75,8 @@ usernames = sorted(
     }
 )
 updated["experimental"]["v2ray_api"]["stats"]["users"] = usernames
-output_path.write_text(json.dumps(updated, indent=2) + "\n", encoding="utf-8")
+with tempfile.TemporaryDirectory(dir=output_path.parent) as stage:
+    pending = Path(stage) / "config.json"
+    pending.touch(mode=0o600)
+    pending.write_text(json.dumps(updated, indent=2) + "\n", encoding="utf-8")
+    pending.replace(output_path)

@@ -4,7 +4,7 @@
 
 `ports.sh` is the supported interface for inspecting and changing deployment
 ports. The single source of truth is `.env.local`; do not hand-edit
-`docker-compose.yml` or the persisted sing-box JSON to change ports.
+`deploy/docker-compose.yml` or the persisted sing-box JSON to change ports.
 
 ```bash
 # Inspect the deployed configuration and listeners
@@ -93,9 +93,9 @@ Compose interpolation needs `.env.local` explicitly. Use this form for manual
 operations:
 
 ```bash
-docker compose --env-file .env.local ps
-docker compose --env-file .env.local logs -f vpn-node-api
-docker compose --env-file .env.local restart sing-box
+python3 scripts/cli.py compose ps
+python3 scripts/cli.py compose logs -f vpn-node-api
+python3 scripts/cli.py compose restart sing-box
 ```
 
 ## Diagnostics
@@ -103,8 +103,8 @@ docker compose --env-file .env.local restart sing-box
 Run the read-only deployment checks before collecting individual logs:
 
 ```bash
-sudo bash scripts/diagnose.sh
-sudo bash scripts/diagnose.sh --logs 50
+sudo python3 scripts/cli.py diagnose
+sudo python3 scripts/cli.py diagnose --logs 50
 ```
 
 The command checks configuration, containers, authenticated `/status`, the
@@ -144,8 +144,8 @@ reconfigured before issuance.
 ### Inspect service health
 
 ```bash
-docker compose --env-file .env.local ps
-docker compose --env-file .env.local logs --tail=100 vpn-node-api
+python3 scripts/cli.py compose ps
+python3 scripts/cli.py compose logs --tail=100 vpn-node-api
 API_PORT=$(grep '^API_PORT=' .env.local | cut -d '=' -f2)
 API_SECRET=$(grep '^API_SECRET=' .env.local | cut -d '=' -f2)
 curl -sk -H "X-API-Secret: ${API_SECRET}" "https://127.0.0.1:${API_PORT}/health"

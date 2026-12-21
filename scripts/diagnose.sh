@@ -31,13 +31,13 @@ done
     || { printf 'Log lines must be between 0 and 100.\n' >&2; exit 2; }
 
 ENV_FILE="$INSTALL_DIR/.env.local"
-COMPOSE_FILE="$INSTALL_DIR/docker-compose.yml"
+COMPOSE_FILE="$INSTALL_DIR/deploy/docker-compose.yml"
 [[ -f "$ENV_FILE" ]] || { printf 'Missing %s\n' "$ENV_FILE" >&2; exit 1; }
 [[ -f "$COMPOSE_FILE" ]] || { printf 'Missing %s\n' "$COMPOSE_FILE" >&2; exit 1; }
 command -v docker >/dev/null || { printf 'Docker is not installed.\n' >&2; exit 1; }
 command -v curl >/dev/null || { printf 'curl is not installed.\n' >&2; exit 1; }
 
-COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
+COMPOSE=(python3 "$INSTALL_DIR/scripts/cli.py" compose)
 
 ok() { printf '  OK    %s\n' "$*"; }
 warn() { printf '  WARN  %s\n' "$*"; }

@@ -277,8 +277,11 @@ sing-box at most once; an unchanged batch does neither.
 | `DELETE` | `/outbound/{outbound_id}/user/{user_id}` | Removes one user from the outbound. |
 | `DELETE` | `/outbound/{outbound_id}/users` | Removes up to 500 users from the outbound. |
 
-Bulk outbound access mutates one route rule and reloads the active runtime at
-most once.
+Bulk outbound access updates the affected rules and reloads the runtime at
+most once. Assigning a user already covered by a conditional rule on that
+outbound preserves the condition. New users join an unrestricted rule.
+Xray preserves destination port lists and rejects unsupported managed route
+conditions before replacing the generated configuration.
 Every supplied user must already exist on the node. Repeating an unchanged
 request performs no save or reload.
 
@@ -422,7 +425,7 @@ to UDP `443`.
 
 ### Private RU → GE interconnect (optional)
 
-`docker-compose.interconnect.yml` runs an independent sing-box process. It does
+`deploy/docker-compose.interconnect.yml` runs an independent sing-box process. It does
 not replace or restart the node's Xray, rathole, or API containers. The exit
 listens **only on its Tailscale IPv4 address** and requires SOCKS credentials;
 the entry listens only on `127.0.0.1`. Entry-side UDP is carried over the
@@ -596,29 +599,29 @@ uv sync --locked --extra dev
 Run quality checks:
 
 ```powershell
-uv run ruff format --check node/src
-uv run ruff check node/src
+uv run --extra dev ruff format --check services/node/src scripts test
+uv run --extra dev ruff check services/node/src scripts test
+uv run --extra dev basedpyright
 ```
 
 Run the development container:
 
 ```bash
 cp .env.example .env.local
-docker compose -f docker-compose.dev.yml --env-file .env.local up --build
+python3 scripts/cli.py compose --dev up --build
 ```
 
-Production dependencies are in `node/requirements.txt`. Lint tools are isolated
-in `node/requirements-dev.txt` and the `dev` uv extra; they are not installed
-into the production image.
+The API image installs `services/node/requirements.txt`. The `dev` extra adds
+Ruff and basedpyright locally.
 
 ## 🛸 Deployment operations
 
-Always pass the environment file to manual Compose commands:
+The Compose command loads `.env.local` and uses the installation root as the project directory.
 
 ```bash
-docker compose --env-file .env.local ps
-docker compose --env-file .env.local logs -f vpn-node-api sing-box
-docker compose --env-file .env.local restart vpn-node-api
+python3 scripts/cli.py compose ps
+python3 scripts/cli.py compose logs -f vpn-node-api sing-box
+python3 scripts/cli.py compose restart vpn-node-api
 ```
 
 During a planned sing-box stop or restart, `v1.13.19` may log
@@ -644,28 +647,17 @@ Additional operational references:
 
 ```text
 feint-node/
-├── node/
-│   ├── src/
-│   │   ├── api/          # FastAPI routers, dependencies and schemas
-│   │   ├── domain/       # Local user rules and infrastructure ports
-│   │   ├── adapters/     # sing-box, Docker, traffic and URL implementations
-│   │   ├── utils/        # Settings, crypto and structured logging
-│   │   └── main.py       # Application and lifespan
-│   ├── Dockerfile
-│   ├── requirements.txt
-│   └── requirements-dev.txt
-├── scripts/              # SSH, ports and deployment helpers
-├── sing-box/             # Runtime image assets
-├── templates/            # Versioned sing-box configuration template
-├── docker-compose.yml
+├── services/             # node, sing-box, xray and rathole images
+├── deploy/               # Production, development and interconnect Compose files
+├── templates/            # Configurations rendered by install and update
+├── scripts/              # Operator commands and helpers
+├── ops/probe/            # Probe systemd units
+├── test/                 # Acceptance scenarios and fixtures
 ├── install.sh
-├── update.sh
-├── pyproject.toml
-└── uv.lock
+└── update.sh
 ```
 
-There is no parallel legacy router or service tree. `api`, `domain` and
-`adapters` are the only runtime path.
+See the [contribution guide](CONTRIBUTING.md) for code and review conventions.
 
 ## 🌑 Current boundaries
 
@@ -677,7 +669,7 @@ There is no parallel legacy router or service tree. `api`, `domain` and
 
 ## ✅ Quality
 
-See [acceptance scenarios and release gates](acceptance/README.md) for actual
+See [acceptance scenarios and release gates](test/acceptance/README.md) for actual
 commands and coverage. Lint, local contract checks, live runtime acceptance and
 clean installation/update are separate gates; none implies the others passed.
 

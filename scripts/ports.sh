@@ -55,7 +55,7 @@ done
 
 [[ -f "$ENV_FILE" ]] || die "Missing deployed configuration: $ENV_FILE"
 port_check_tool_available || die "Port checks require iproute2 (ss) or net-tools (netstat)"
-COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$INSTALL_DIR/docker-compose.yml")
+COMPOSE=(python3 "$INSTALL_DIR/scripts/cli.py" compose)
 CONFIG_PATH="$(env_get CONFIG_PATH "$ENV_FILE" /opt/sing-box/config.json)"
 VPN_RUNTIME="$(env_get VPN_RUNTIME "$ENV_FILE" sing-box)"
 XRAY_CONFIG_PATH="$(env_get XRAY_CONFIG_PATH "$ENV_FILE" /opt/sing-box/xray.json)"

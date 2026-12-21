@@ -9,13 +9,10 @@ description = "Feint VPN node API"
 requires-python = ">=3.11"
 dependencies = [
     "docker>=7.0",
-    "email-validator>=2.1",
     "fastapi>=0.109",
     "grpcio>=1.64",
     "protobuf>=5.27",
     "pydantic>=2.6,<3.0",
-    "pydantic-settings>=2.1,<3.0",
-    "python-dotenv>=1.0",
     "uvicorn[standard]>=0.27",
 ]
 
@@ -37,16 +34,14 @@ select = ["ASYNC", "B", "BLE", "DTZ", "E4", "E7", "E9", "F", "G", "I", "RUF", "S
 ignore = ["B008"]  # FastAPI dependency declarations intentionally call Depends.
 
 [tool.ruff.lint.per-file-ignores]
-"node/src/adapters/node_telemetry.py" = ["BLE001"]
-"node/src/domain/user_service.py" = ["BLE001"]
-"node/src/adapters/traffic_tracker.py" = ["ASYNC240"]
-"acceptance/service_contract.py" = ["E402"]  # Executable scenario bootstraps node/src.
-"acceptance/hot_reload_contract.py" = ["E402"]
-"acceptance/cutover_contract.py" = ["E402"]
+"services/node/src/adapters/node_telemetry.py" = ["BLE001"]
+"services/node/src/domain/user_service.py" = ["BLE001"]
+"services/node/src/adapters/traffic_tracker.py" = ["ASYNC240"]
+"test/acceptance/service_contract.py" = ["E402"]  # Executable scenario bootstraps services/node/src.
 
 [tool.basedpyright]
-include = ["node/src"]
-extraPaths = ["node/src"]
+include = ["services/node/src"]
+extraPaths = ["services/node/src"]
 pythonPlatform = "Linux"
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
